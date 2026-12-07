@@ -1,0 +1,4 @@
+{
+  "extends": ["expo/tsconfig.base", "../../tsconfig.base.json"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../../src/types/**/*.d.ts", "../../expo-env.d.ts"]
+}

@@ -1,0 +1,1 @@
+export { VendorProfileScreen } from './VendorProfileScreen';

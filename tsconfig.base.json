@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@/assets/*": [
+        "./assets/*"
+      ],
+      "@/*": [
+        "./src/*"
+      ],
+      "@packages/ui/*": [
+        "./packages/ui/src/*"
+      ],
+      "@packages/responsive": [
+        "./packages/responsive/src"
+      ],
+      "@packages/*": [
+        "./packages/*/src"
+      ]
+    },
+    "types": [
+      "jest"
+    ]
+  }
+}
