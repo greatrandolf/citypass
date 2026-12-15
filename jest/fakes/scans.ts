@@ -31,7 +31,18 @@ export type FakeScanService = ScanService & {
     recordAction: [string, ScanAction][];
     /** The options of each recordAction call, in order (`photoUri` when a photo was sent). */
     recordActionOptions: (RecordActionOptions | undefined)[];
+    /** The URIs passed to prepareReportPhoto, in order. */
+    prepareReportPhoto: string[];
   };
+  /** Next prepareReportPhoto call rejects with `photo-rejected`. */
+  __failNextPrepare(): void;
+  /** Marks a scan as reported on the "server" (a lost response: the next report gets `already-recorded`). */
+  __markRecorded(scanId: string): void;
+  /**
+   * ci-pending-status: what the "server" reports as `locationVerified` for this vendor's results
+   * (any result that has the vendor). Undefined (the default) = an older backend: no key.
+   */
+  __setLocationVerified(vendorId: string, value: boolean | undefined): void;
 };
 
 const FITS: Record<ScanAction, readonly PassStatus[]> = {
@@ -82,7 +93,10 @@ export function createFakeScanService(): FakeScanService {
     verifyQrCards: [],
     recordAction: [],
     recordActionOptions: [],
+    prepareReportPhoto: [],
   };
+  let failPrepare = false;
+  const locationVerified = new Map<string, boolean>();
 
   async function begin() {
     if (gate) await gate;
@@ -114,6 +128,8 @@ export function createFakeScanService(): FakeScanService {
     if (status === 'id-mismatch' && vendor) result.ownerStatus = ownerStatusOf(vendor);
     if (fieldChecks) result.fieldChecks = fieldChecks;
     if (card) result.cardRead = { ...card };
+    const verified = vendor ? locationVerified.get(vendor.id) : undefined;
+    if (verified !== undefined) result.locationVerified = verified;
     return result;
   }
 
@@ -142,6 +158,20 @@ export function createFakeScanService(): FakeScanService {
       calls.verifyQrCards.length = 0;
       calls.recordAction.length = 0;
       calls.recordActionOptions.length = 0;
+      calls.prepareReportPhoto.length = 0;
+      failPrepare = false;
+      locationVerified.clear();
+    },
+    __failNextPrepare() {
+      failPrepare = true;
+    },
+    __markRecorded(scanId) {
+      const scan = scans.get(scanId);
+      if (scan) scan.action = 'reported';
+    },
+    __setLocationVerified(vendorId, value) {
+      if (value === undefined) locationVerified.delete(vendorId);
+      else locationVerified.set(vendorId, value);
     },
 
     async verifyQr(token, printed) {
@@ -176,11 +206,22 @@ export function createFakeScanService(): FakeScanService {
       if (!scan) throw new ScanError('not-found');
       if (scan.action || !FITS[action].includes(scan.status)) throw new ScanError('already-recorded');
       // Same as the server: a photo is only accepted with a report.
-      if (options?.photoUri !== undefined && action !== 'reported') throw new ScanError('photo-rejected');
+      const withPhoto = options?.photoUri !== undefined || options?.photoBase64 !== undefined;
+      if (withPhoto && action !== 'reported') throw new ScanError('photo-rejected');
       scan.action = action;
       const recorded: RecordedAction = { action, actionAt: new Date().toISOString() };
-      if (options?.photoUri !== undefined) recorded.withPhoto = true;
+      if (withPhoto) recorded.withPhoto = true;
       return recorded;
+    },
+
+    async prepareReportPhoto(uri) {
+      calls.prepareReportPhoto.push(uri);
+      if (failPrepare) {
+        failPrepare = false;
+        throw new ScanError('photo-rejected');
+      }
+      // Synthetic "JPEG" (not a real image).
+      return `/9j/prepared-${uri.split('/').pop() ?? 'photo'}`;
     },
 
     async photoUrl(path) {

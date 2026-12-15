@@ -29,12 +29,19 @@ export type ViewfinderProps = {
    * e.g. the card-read progress bar. Never touchable.
    */
   progress?: ReactNode;
+  /**
+   * `qr` (default, the Scanner tab): QR scanning with the whole-ID frame. `photo` (CI Location's
+   * storefront photo): barcodes are ignored, no ID frame, and a "Point the camera at the storefront" pill.
+   */
+  mode?: ViewfinderMode;
   /** `takePicture()` for the card-capture step (the same, single camera preview). */
   ref?: Ref<ViewfinderHandle>;
   /** Called when the camera preview starts (true) or stops (false). */
   onRunningChange: (running: boolean) => void;
   onScan: (data: string) => void;
 };
+
+export type ViewfinderMode = 'qr' | 'photo';
 
 export type ViewfinderHandle = {
   /** Takes a photo into the app cache and resolves with its file URI, or null without a camera. */
@@ -44,6 +51,8 @@ export type ViewfinderHandle = {
 export const CARD_GUIDE_TEXT = 'Hold the front of the ID card inside the frame';
 /** While scanning: hold the whole card, not just its QR, so its text can be read right away. */
 export const SCAN_GUIDE_TEXT = 'Fit the whole ID card inside the frame';
+/** Photo mode (CI Location): the storefront photo. */
+export const STOREFRONT_GUIDE_TEXT = 'Point the camera at the storefront';
 
 const BARCODE_SETTINGS = { barcodeTypes: ['qr' as const] };
 
@@ -57,19 +66,20 @@ export function Viewfinder({
   paused: pausedProp = false,
   cardGuide = false,
   progress,
+  mode = 'qr',
   ref,
   onRunningChange,
   onScan,
 }: ViewfinderProps) {
   const theme = useTheme();
-  const paused = pausedProp || cardGuide;
+  const photoMode = mode === 'photo';
+  const paused = pausedProp || cardGuide || photoMode;
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [mountError, setMountError] = useState(false);
   // Bumped by "Try again" to remount the camera after a mount error.
   const [attempt, setAttempt] = useState(0);
-
   useEffect(() => {
     let alive = true;
     isCameraAvailable().then((ok) => {
@@ -132,27 +142,30 @@ export function Viewfinder({
 
       <View pointerEvents="none" style={styles.topBar}>
         <Text style={[Typography.labelSm, styles.pill, { backgroundColor: theme.inverseSurface, color: theme.inverseOnSurface }]}>
-          {cardGuide ? CARD_GUIDE_TEXT : paused ? 'QR scanned · enter the printed ID' : SCAN_GUIDE_TEXT}
+          {photoMode ? STOREFRONT_GUIDE_TEXT : cardGuide ? CARD_GUIDE_TEXT : paused ? 'QR scanned · enter the printed ID' : SCAN_GUIDE_TEXT}
         </Text>
       </View>
 
       <View style={styles.center}>
         {state === 'ready' ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.idFrame,
-              cardGuide && styles.idFrameReading,
-              { borderColor: theme.headerAccent, backgroundColor: cardGuide ? undefined : theme.reticleFill },
-            ]}
-            testID={cardGuide ? 'card-guide' : 'id-frame'}>
-            {cardGuide ? null : <Icon name="qr-code-scanner" size={32} color={theme.headerAccent} style={styles.qrHint} />}
-            {cardGuide && progress ? (
-              <View pointerEvents="none" style={styles.progressSlot} testID="card-guide-progress">
-                {progress}
-              </View>
-            ) : null}
-          </View>
+          // Photo mode frames the whole storefront: no ID frame.
+          photoMode ? null : (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.idFrame,
+                cardGuide && styles.idFrameReading,
+                { borderColor: theme.headerAccent, backgroundColor: cardGuide ? undefined : theme.reticleFill },
+              ]}
+              testID={cardGuide ? 'card-guide' : 'id-frame'}>
+              {cardGuide ? null : <Icon name="qr-code-scanner" size={32} color={theme.headerAccent} style={styles.qrHint} />}
+              {cardGuide && progress ? (
+                <View pointerEvents="none" style={styles.progressSlot} testID="card-guide-progress">
+                  {progress}
+                </View>
+              ) : null}
+            </View>
+          )
         ) : (
           <CameraMessage state={state} onAllow={() => void requestPermission()} canAskAgain={permission?.canAskAgain ?? false} onRetry={() => {
             setMountError(false);
@@ -185,14 +198,15 @@ export function Viewfinder({
   );
 }
 
-type CameraMessageProps = {
+export type CameraMessageProps = {
   state: Exclude<CameraState, 'ready'>;
   canAskAgain: boolean;
   onAllow: () => void;
   onRetry: () => void;
 };
 
-function CameraMessage({ state, canAskAgain, onAllow, onRetry }: CameraMessageProps) {
+/** The camera's not-ready states (loading, ask, denied, unavailable, error) over a dark background. Also used by CI Location's full-screen store camera. */
+export function CameraMessage({ state, canAskAgain, onAllow, onRetry }: CameraMessageProps) {
   const theme = useTheme();
   const text =
     state === 'denied' ? (Platform.OS === 'web' ? CAMERA_MESSAGES.deniedWeb : CAMERA_MESSAGES.deniedNative) : CAMERA_MESSAGES[state];

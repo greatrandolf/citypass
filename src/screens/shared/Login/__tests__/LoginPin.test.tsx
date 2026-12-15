@@ -1,11 +1,11 @@
-/** UA29: Login PIN mode on an enrolled phone. Synthetic fakes only. */
+/** UA29 and ci-location-role AC25: Login PIN mode on an enrolled phone. Synthetic fakes only. */
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 
-import { authService, deviceCredentialStore } from '@/services';
+import { authService, deviceCredentialStore, NO_APP_ROLE_MESSAGE } from '@/services';
 
 import { appRoutes } from '../../../../../jest/app-routes';
 import { cameraControl } from '../../../../../jest/fakes/camera';
-import { TEST_INSPECTOR, type FakeAuthService, type FakeDeviceCredentialStore } from '../../../../../jest/fakes';
+import { TEST_INSPECTOR, TEST_OFFICER, type FakeAuthService, type FakeDeviceCredentialStore } from '../../../../../jest/fakes';
 
 const fakeAuth = authService as FakeAuthService;
 const fakeCredentials = deviceCredentialStore as FakeDeviceCredentialStore;
@@ -96,5 +96,19 @@ describe('Login PIN mode (UA29)', () => {
     expect(await screen.findByLabelText('Email')).toBeOnTheScreen();
     expect(screen.getByRole('link', { name: 'Activate account' })).toBeOnTheScreen();
     expect(screen.queryByText(/Welcome back/)).toBeNull();
+  });
+});
+
+describe('no app role (ci-location-role AC25)', () => {
+  it('a correct PIN for an account without an app role shows the message and keeps the enrolled phone', async () => {
+    fakeAuth.__enroll(TEST_OFFICER, PIN);
+    const r = await renderRouter(appRoutes(), { initialUrl: '/login' });
+    expect(await screen.findByText('Welcome back, Test Officer')).toBeOnTheScreen();
+    await signInWith(PIN);
+    expect(await screen.findByText(NO_APP_ROLE_MESSAGE)).toBeOnTheScreen();
+    expect(r.getPathname()).toBe('/login');
+    expect(await authService.enrolledAccount()).toEqual({ name: TEST_OFFICER.name, email: TEST_OFFICER.email });
+    expect(fakeCredentials.__value()).not.toBeNull();
+    expect(screen.getByText('Welcome back, Test Officer')).toBeOnTheScreen();
   });
 });

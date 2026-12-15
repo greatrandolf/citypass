@@ -12,9 +12,10 @@ import { useTheme } from '@/hooks/use-theme';
 import { MenuButton } from '@/navigations/ModulesNavigator';
 
 import { HistoryRow } from './HistoryRow';
+import { ReportOutboxBanner } from './ReportOutboxBanner';
 import { styles } from './styles';
 
-/** Results tab: this session's checks, newest first. */
+/** Results tab: this session's checks, newest first, under any reports not sent yet (inspector-reports-log D10). */
 export function ScanHistoryScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -35,6 +36,7 @@ export function ScanHistoryScreen() {
         style={styles.root}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}
         ItemSeparatorComponent={Separator}
+        ListHeaderComponent={ReportOutboxBanner}
         ListEmptyComponent={
           <View style={styles.empty} testID="history-empty">
             <Icon name="fact-check" size={40} color={theme.onSurfaceVariant} />

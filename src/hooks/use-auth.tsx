@@ -67,7 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       (error: unknown) => {
         // Only an authorization problem is worth explaining; anything else just shows the login form.
-        const notice = error instanceof AuthError && error.code === 'not-authorized' ? error.message : null;
+        const notice =
+          error instanceof AuthError && (error.code === 'not-authorized' || error.code === 'no-app-role') ? error.message : null;
         if (active) setState({ ...SIGNED_OUT, notice });
       },
     );

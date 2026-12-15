@@ -1,0 +1,49 @@
+# EAS upload ignore list (replaces .gitignore for EAS). Mirrors .gitignore, so the stale local
+# android/ and ios/ folders never reach the build; EAS regenerates them from app.json.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files (.env.example is the committed template)
+.env
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+example
+
+# generated native folders
+/ios
+/android
+
+# Not needed for the build
+docs/
+ui-ux/

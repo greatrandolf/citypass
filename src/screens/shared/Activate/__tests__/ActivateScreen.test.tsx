@@ -1,7 +1,10 @@
-/** UA26: scan (or paste) the activation QR, check it once, then go to the PIN step with the token in memory. */
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+/**
+ * UA26: scan (or paste) the activation QR, check it once, then go to the PIN step with the token in memory.
+ * ci-location-role AC24: an account without an app role never reaches the PIN step.
+ */
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 
-import { activationService, authService, PinAuthError, type ActivationPreview } from '@/services';
+import { activationService, authService, NO_APP_ROLE_MESSAGE, PinAuthError, type ActivationPreview } from '@/services';
 
 import { appRoutes } from '../../../../../jest/app-routes';
 import { cameraControl } from '../../../../../jest/fakes/camera';
@@ -96,5 +99,34 @@ describe('Activate screen (UA26)', () => {
     const r = await renderRouter(appRoutes(), { initialUrl: '/login' });
     await fireEvent.press(await screen.findByRole('link', { name: 'Activate account' }));
     await waitFor(() => expect(r.getPathname()).toBe('/activate'));
+  });
+});
+
+describe('app role (ci-location-role AC24)', () => {
+  it('an officer-only activation shows the no-app-role banner; the PIN step is never reached', async () => {
+    const activate = jest.spyOn(authService, 'activateWithPin');
+    const r = await openActivate();
+    await scan(activationLink(fakeActivationToken('Officer')));
+    expect(await screen.findByTestId('activate-error')).toHaveTextContent(NO_APP_ROLE_MESSAGE);
+    expect(r.getPathname()).toBe('/activate');
+    expect(screen.queryByText('Create a 6-digit PIN')).toBeNull();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('a CI-only activation reaches the PIN step and, after the PIN, lands on /ci-location', async () => {
+    const r = await openActivate();
+    await scan(activationLink(fakeActivationToken('Ci')));
+    await waitFor(() => expect(r.getPathname()).toBe('/activate/pin'));
+    expect(await screen.findByText('Create a 6-digit PIN')).toBeOnTheScreen();
+    const enter = async (pin: string) => {
+      const pad = within(screen.getByTestId('pin-pad'));
+      for (const digit of pin) await fireEvent.press(pad.getByRole('button', { name: digit }));
+      await fireEvent.press(screen.getByTestId('pin-next'));
+    };
+    await enter('480215');
+    expect(await screen.findByText('Confirm your PIN')).toBeOnTheScreen();
+    await enter('480215');
+    expect(await screen.findByTestId('ci-location-screen')).toBeOnTheScreen();
+    expect(r.getPathname()).toBe('/ci-location');
   });
 });

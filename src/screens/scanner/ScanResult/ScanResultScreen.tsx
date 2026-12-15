@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Banner } from '@packages/ui/Banner';
 import { Button } from '@packages/ui/Button';
 import { Card } from '@packages/ui/Card';
 import { Icon } from '@packages/ui/Icon';
@@ -15,7 +16,16 @@ import { useReportPhoto } from '@/hooks/use-report-photo';
 import { useScanHistory } from '@/hooks/use-scan-history';
 import { useTheme } from '@/hooks/use-theme';
 import { formatTime } from '@/utils/dates';
-import { isReportable, statusContent } from '@/utils/scan-status';
+import {
+  AREA_NO_FIX_TEXT,
+  AREA_NOT_CHECKED_TEXT,
+  isPendingCi,
+  isReportable,
+  offSiteText,
+  OFF_SITE_TITLE,
+  PENDING_CI_TEXT,
+  statusContent,
+} from '@/utils/scan-status';
 
 import { CardChecks } from './CardChecks';
 import { MismatchCard } from './MismatchCard';
@@ -52,7 +62,9 @@ export function ScanResultScreen() {
   const { get } = useScanHistory();
   const result = scanId ? get(scanId) : undefined;
   const keptPhoto = useReportPhoto(scanId);
-  const photoUri = result && isReportable(result.status) && !result.recorded ? keptPhoto : null;
+  // A reportable result keeps its photo until reported; an off-site one until the photo is sent.
+  const keepsPhoto = result ? (isReportable(result.status) && !result.recorded) || (!!result.offSite && !result.recorded?.withPhoto) : false;
+  const photoUri = keepsPhoto ? keptPhoto : null;
   const [viewing, setViewing] = useState(false);
   const backLabel = from === 'results' ? 'Back to Results' : 'Back to Scanner';
 
@@ -67,11 +79,28 @@ export function ScanResultScreen() {
         }
         trailing={<HeaderSeal size={32} />}
       />
-      <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}
+        // The report note keeps the keyboard up: one tap on Report still sends.
+        keyboardShouldPersistTaps="handled">
         <View style={styles.column}>
           {result ? (
             <>
               <StatusBanner content={statusContent(result)} />
+              {result.offSite ? (
+                <Banner variant="error" title={OFF_SITE_TITLE} message={offSiteText(result.offSite.distanceM)} testID="off-site-banner" />
+              ) : result.locationChecked === false &&
+                result.vendor &&
+                (result.status === 'valid' || result.status === 'expired') &&
+                // A pending vendor has no trusted designated area; the pending box already says so (D7).
+                !isPendingCi(result) ? (
+                <Banner
+                  variant="info"
+                  message={result.locationIssue === 'no-fix' ? AREA_NO_FIX_TEXT : AREA_NOT_CHECKED_TEXT}
+                  testID="area-not-checked"
+                />
+              ) : null}
               {result.status === 'id-mismatch' && result.vendor ? (
                 <>
                   {result.fieldChecks ? (
@@ -82,6 +111,7 @@ export function ScanResultScreen() {
               ) : result.vendor ? (
                 <>
                   <VendorCard vendor={result.vendor} result={result} content={statusContent(result)} />
+                  {isPendingCi(result) ? <Banner variant="warning" message={PENDING_CI_TEXT} testID="pending-ci-banner" /> : null}
                   {result.fieldChecks ? <CardChecks variant="match" checks={result.fieldChecks} /> : null}
                 </>
               ) : (

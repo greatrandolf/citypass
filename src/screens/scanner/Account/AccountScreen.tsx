@@ -14,10 +14,21 @@ import { useAuth } from '@/hooks/use-auth';
 import { useCheckInOutbox } from '@/hooks/use-check-in-outbox';
 import { useTheme } from '@/hooks/use-theme';
 import { MenuButton } from '@/navigations/ModulesNavigator';
-import { canScan, canSweep, displayRoles, ROLE_LABELS } from '@/services';
+import { canSweep, canUseScanner, displayRoles, ROLE_LABELS } from '@/services';
 import { signedOutPendingText } from '@/utils/check-in-outbox';
 
 import { styles } from './styles';
+
+export const SCANNER_SIGN_OUT_TEXT = "Signing out clears this session's scan results from the device.";
+export const SWEEPER_SIGN_OUT_TEXT = 'Signing out keeps check-ins not sent yet on this phone.';
+/** A CI Location user without the Scanner or Street Sweepers (ci-location-role): nothing is kept. */
+export const CI_ONLY_SIGN_OUT_TEXT = 'Signing out keeps nothing on this phone.';
+
+function signOutText(roles: Parameters<typeof canUseScanner>[0]): string {
+  if (canUseScanner(roles)) return SCANNER_SIGN_OUT_TEXT;
+  if (canSweep(roles)) return SWEEPER_SIGN_OUT_TEXT;
+  return CI_ONLY_SIGN_OUT_TEXT;
+}
 
 /**
  * Account tab (and `/sweepers/account` for sweeper-only users): who is signed in, their role(s), and
@@ -58,10 +69,8 @@ export function AccountScreen() {
               {signedOutPendingText(unsent.length)}
             </Text>
           ) : null}
-          <Text style={[Typography.bodyMd, { color: theme.onSurfaceVariant }]}>
-            {canScan(user?.roles)
-              ? "Signing out clears this session's scan results from the device."
-              : 'Signing out keeps check-ins not sent yet on this phone.'}
+          <Text style={[Typography.bodyMd, { color: theme.onSurfaceVariant }]} testID="sign-out-note">
+            {signOutText(user?.roles)}
           </Text>
           <Button
             label="Sign out"

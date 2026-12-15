@@ -7,6 +7,7 @@ import * as scanHistory from '@/utils/scan-history';
 import { CAMERA_MESSAGES } from '@/screens/scanner/Scanner/Viewfinder';
 
 import { PRINTED_ID_TITLE } from '@/screens/scanner/Scanner/PrintedIdCard';
+import { AUTO_READ_RETRY_MS } from '@/screens/scanner/Scanner/ScannerScreen';
 
 import { appRoutes } from '../../../../../jest/app-routes';
 import { cameraControl } from '../../../../../jest/fakes/camera';
@@ -458,4 +459,47 @@ describe('report photo retention (scan-report-photo AC7)', () => {
     expect(fakeScans.__calls.recordAction).toEqual([]);
     expect(keptPhotoUri('scan-1')).toBe('file:///cache/report-photos/scan-1.jpg');
   });
+});
+
+describe('no card zoom (remove-card-auto-zoom AC1, AC2)', () => {
+  // renderRouter runs Jest's fake timers (Date.now included): advance the fake clock.
+  const pause = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const zoomProp = () => screen.getByTestId('camera').props.zoom as number | undefined;
+
+  beforeEach(() => {
+    textRecognitionControl.reset();
+    textRecognitionControl.setSupported(true);
+  });
+  afterAll(() => textRecognitionControl.reset());
+
+  it('never zooms the camera, and takes the first card photo at once', async () => {
+    ['blurry', 'blurry', 'blurry'].forEach((t) => textRecognitionControl.queueRead([t]));
+    await openScanner();
+    await fireEvent(screen.getByTestId('camera'), 'cameraReady');
+    expect(zoomProp() ?? 0).toBe(0);
+    const started = Date.now();
+    const qr = fakeQr(VALID.id);
+    // A small, off-centre card: the old auto-zoom would have zoomed in for this.
+    const bounds = { origin: { x: 40, y: 60 }, size: { width: 12, height: 12 } };
+    await fireEvent(screen.getByTestId('camera'), 'barcodeScanned', { type: 'qr', data: qr, bounds });
+    await waitFor(() => expect(cameraControl.takePictureAsync).toHaveBeenCalled(), { timeout: 3000 });
+    // No fit wait: the old auto-zoom held the first photo while it zoomed (up to 1.5 s).
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(Date.now() - started).toBeLessThan(AUTO_READ_RETRY_MS);
+    // Later attempts still pause AUTO_READ_RETRY_MS before their photo.
+    await pause(AUTO_READ_RETRY_MS - 200);
+    expect(cameraControl.takePictureAsync).toHaveBeenCalledTimes(1);
+    await pause(400);
+    await waitFor(() => expect(cameraControl.takePictureAsync).toHaveBeenCalledTimes(2));
+    for (let i = 0; i < 10; i += 1) {
+      await fireEvent(screen.getByTestId('camera'), 'barcodeScanned', { type: 'qr', data: qr, bounds });
+      await pause(200);
+      expect(zoomProp() ?? 0).toBe(0);
+    }
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cancel / Scan again' }, { timeout: 6000 }));
+    expect(zoomProp() ?? 0).toBe(0);
+  }, 20000);
 });

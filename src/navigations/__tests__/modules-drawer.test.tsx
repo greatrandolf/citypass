@@ -1,7 +1,10 @@
-/** sweeper-mobile-check-in AC-8 to AC-11: modules, guards and the drawer. Synthetic fake sessions only. */
+/**
+ * sweeper-mobile-check-in AC-8 to AC-11 and ci-location-role AC32: modules, guards and the drawer.
+ * Synthetic fake sessions only.
+ */
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 
-import { authService, sweeperService, type StaffUser } from '@/services';
+import { authService, NO_APP_ROLE_MESSAGE, sweeperService, type StaffUser } from '@/services';
 
 import { appRoutes } from '../../../jest/app-routes';
 import { cameraControl } from '../../../jest/fakes/camera';
@@ -16,8 +19,9 @@ const SUPER: StaffUser = {
   id: 'superadmin-test-1',
   name: 'Test Super',
   email: 'super@example.test',
-  roles: ['inspector', 'officer', 'streetSweeper', 'ccto', 'admin', 'superAdmin'],
+  roles: ['inspector', 'ciLocation', 'officer', 'streetSweeper', 'ccto', 'admin', 'superAdmin'],
 };
+const CI_SWEEPER: StaffUser = { id: 'ci-sweeper-test-1', name: 'Test Ci Sweeper', email: 'ci-sweeper@example.test', roles: ['ciLocation', 'streetSweeper'] };
 const ADMIN_SWEEPER: StaffUser = { id: 'admin-sweeper-test-1', name: 'Test Admin Sweeper', email: 'as@example.test', roles: ['streetSweeper', 'admin'] };
 
 beforeEach(() => {
@@ -27,10 +31,8 @@ beforeEach(() => {
 });
 
 describe('vendor-only users (AC-8)', () => {
-  it.each([
-    ['an inspector', TEST_INSPECTOR],
-    ['an officer', TEST_OFFICER],
-  ])('%s lands on the Scanner with no menu button on Scanner, Results or Account', async (_label, user) => {
+  // ci-location-role Q2: an officer-only account no longer uses the app (see "no app role" below).
+  it.each([['an inspector', TEST_INSPECTOR]])('%s lands on the Scanner with no menu button on Scanner, Results or Account', async (_label, user) => {
     fakeAuth.__signInAs(user);
     const r = await renderRouter(appRoutes(), { initialUrl: '/' });
     expect(await screen.findByTestId('viewfinder')).toBeOnTheScreen();
@@ -149,17 +151,44 @@ describe('dual-module users (AC-10)', () => {
   });
 });
 
-describe('no module (AC-11)', () => {
+describe('no app role (AC-11, ci-location-role D4)', () => {
   it.each([
     ['a CCTO user', TEST_CCTO],
+    ['an officer-only user', TEST_OFFICER],
     ['an admin-only user', { id: 'admin-test-1', name: 'Test Admin', email: 'admin@example.test', roles: ['admin'] } as StaffUser],
     ['a bare superAdmin', { id: 'sa-only-1', name: 'Test SA', email: 'sa@example.test', roles: ['superAdmin'] } as StaffUser],
-  ])('%s still lands on /home, also from /sweepers', async (_label, user) => {
+  ])('%s is refused at restore and stays on /login, also from /sweepers', async (_label, user) => {
     fakeAuth.__signInAs(user);
     const r = await renderRouter(appRoutes(), { initialUrl: '/sweepers' });
-    expect(await screen.findByText('No modules available yet')).toBeOnTheScreen();
-    expect(r.getPathname()).toBe('/home');
+    expect(await screen.findByTestId('login-error')).toHaveTextContent(NO_APP_ROLE_MESSAGE);
+    expect(r.getPathname()).toBe('/login');
     await act(async () => undefined);
     expect(fakeSweepers.__calls.listDistricts).toBe(0);
+  });
+});
+
+describe('ciLocation + streetSweeper (ci-location-role AC32)', () => {
+  it('lands on CI Location; the drawer lists both modules; Vendor Management opens CI Location and Account only', async () => {
+    fakeAuth.__signInAs(CI_SWEEPER);
+    const r = await renderRouter(appRoutes(), { initialUrl: '/login' });
+    expect(await screen.findByTestId('ci-location-screen')).toBeOnTheScreen();
+    expect(r.getPathname()).toBe('/ci-location');
+    expect(screen.getAllByTestId(/^tab-/).map((t) => t.props.testID)).toEqual(['tab-ci-location', 'tab-account']);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Open menu' }));
+    const drawer = within(screen.getByTestId('modules-drawer'));
+    expect(drawer.getByRole('button', { name: 'Vendor Management', selected: true })).toBeOnTheScreen();
+    await fireEvent.press(drawer.getByRole('button', { name: 'Street Sweepers' }));
+    await waitFor(() => expect(r.getPathname()).toBe('/sweepers'));
+    expect(await screen.findByText('Route 1 · Test Street North')).toBeOnTheScreen();
+
+    const menus = screen.getAllByRole('button', { name: 'Open menu' });
+    await fireEvent.press(menus[menus.length - 1]);
+    const again = within(screen.getByTestId('modules-drawer'));
+    await fireEvent.press(again.getByRole('button', { name: 'Vendor Management' }));
+    await waitFor(() => expect(r.getPathname()).toBe('/ci-location'));
+    expect(await screen.findByTestId('ci-location-screen')).toBeOnTheScreen();
+    expect(screen.queryByTestId('tab-scanner')).toBeNull();
+    expect(screen.queryByTestId('tab-results')).toBeNull();
   });
 });

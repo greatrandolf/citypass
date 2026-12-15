@@ -1,9 +1,9 @@
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
-import { AuthError, authService } from '@/services';
+import { AuthError, authService, NO_APP_ROLE_MESSAGE } from '@/services';
 
 import { appRoutes } from '../../../jest/app-routes';
-import { TEST_INSPECTOR, TEST_OFFICER, TEST_PASSWORD, type FakeAuthService } from '../../../jest/fakes';
+import { TEST_CI, TEST_INSPECTOR, TEST_OFFICER, TEST_PASSWORD, type FakeAuthService } from '../../../jest/fakes';
 
 const fakeAuth = authService as FakeAuthService;
 
@@ -32,10 +32,20 @@ describe('auth gate (AC1, AC2)', () => {
     expect(screen.getByText('Cebu City Field Inspector')).toBeOnTheScreen();
   });
 
-  it('an officer-only account sees the officer subtitle', async () => {
-    await renderRouter(appRoutes(), { initialUrl: '/login' });
+  it('AC26: an officer-only account is refused with the no-app-role message and stays on /login', async () => {
+    const r = await renderRouter(appRoutes(), { initialUrl: '/login' });
     await signInWithForm(TEST_OFFICER.email, TEST_PASSWORD);
-    expect(await screen.findByText('Cebu City Officer')).toBeOnTheScreen();
+    expect(await screen.findByRole('alert')).toHaveTextContent(NO_APP_ROLE_MESSAGE);
+    expect(r.getPathname()).toBe('/login');
+    expect(screen.queryByText('No modules available yet')).toBeNull();
+    expect(fakeAuth.__persisted()).toBeNull();
+  });
+
+  it('AC27: a CI-only account signs in and lands on CI Location', async () => {
+    const r = await renderRouter(appRoutes(), { initialUrl: '/login' });
+    await signInWithForm(TEST_CI.email, TEST_PASSWORD);
+    expect(await screen.findByTestId('ci-location-screen')).toBeOnTheScreen();
+    expect(r.getPathname()).toBe('/ci-location');
   });
 
   it('wrong credentials show "Incorrect email or password."', async () => {

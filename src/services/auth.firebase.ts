@@ -2,9 +2,11 @@
  * Firebase Authentication implementation of `AuthService`: email/password, plus PIN sign-in on an
  * enrolled phone (a server-verified PIN and a device secret, exchanged for a custom token). Only
  * `instances.ts` wires it up. Firebase owns persistence and token refresh; the app stores no token
- * or password. A signed-in user must carry at least one staff role claim (`inspector`, `officer`,
- * `streetSweeper`, `ccto` or `admin`); anyone else is signed out again. (An inactive
- * `officers/{uid}` doc is caught by the first callable's `permission-denied`.)
+ * or password. A signed-in user must carry at least one app role claim (`inspector`, `ciLocation` or
+ * `streetSweeper`): a user with no staff role claim is signed out with `not-authorized`, and one with
+ * only other staff roles (officer, CCTO, admin) with `no-app-role` (ci-location-role D4). Email and
+ * password sign-in, restore, session changes and PIN sign-in all go through `buildSession`. (An
+ * inactive `officers/{uid}` doc is caught by the first callable's `permission-denied`.)
  */
 import {
   onAuthStateChanged,
@@ -20,6 +22,7 @@ import type { ActivationApi } from '@/services/activation';
 import { toPinAuthError } from '@/services/activation';
 import {
   AuthError,
+  hasAnyModule,
   PinAuthError,
   rolesFromClaims,
   toStaffUser,
@@ -86,7 +89,10 @@ export function createFirebaseAuthService({
     await firebaseSignOut(auth).catch(() => undefined);
   }
 
-  /** Builds the session, or signs out and throws `AuthError` (`not-authorized` without a staff role claim). */
+  /**
+   * Builds the session, or signs out and throws `AuthError`: `not-authorized` without a staff role
+   * claim, `no-app-role` with staff roles but no app role.
+   */
   async function buildSession(auth: Auth, user: User): Promise<Session> {
     let roles: AccountRole[];
     try {
@@ -97,6 +103,10 @@ export function createFirebaseAuthService({
     if (roles.length === 0) {
       await quietSignOut(auth);
       throw new AuthError('not-authorized');
+    }
+    if (!hasAnyModule(roles)) {
+      await quietSignOut(auth);
+      throw new AuthError('no-app-role');
     }
     return { user: toStaffUser(user, roles), issuedAt: now().toISOString() };
   }
@@ -116,7 +126,10 @@ export function createFirebaseAuthService({
     } catch (error) {
       await quietSignOut(auth);
       current = null;
-      throw error instanceof AuthError && error.code === 'not-authorized' ? new PinAuthError('not-authorized') : toPinAuthError(error);
+      if (error instanceof AuthError && (error.code === 'not-authorized' || error.code === 'no-app-role')) {
+        throw new PinAuthError(error.code);
+      }
+      throw toPinAuthError(error);
     }
     ready = true;
     return current;

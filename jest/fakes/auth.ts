@@ -2,6 +2,7 @@
 import type { ActivationService } from '@/services/activation';
 import {
   AuthError,
+  hasAnyModule,
   PinAuthError,
   type AuthService,
   type Session,
@@ -10,7 +11,7 @@ import {
 } from '@/services/auth';
 import { validatePin } from '@/utils/pin';
 
-import { FAKE_ACTIVATIONS, TEST_INSPECTOR, TEST_OFFICER, TEST_PASSWORD } from './data';
+import { FAKE_ACTIVATIONS, TEST_CI, TEST_INSPECTOR, TEST_INSPECTOR_CI, TEST_OFFICER, TEST_PASSWORD } from './data';
 import type { FakeDeviceCredentialStore } from './device-credential';
 
 export type FakeAuthService = AuthService & {
@@ -30,7 +31,7 @@ export type FakeAuthService = AuthService & {
   __setDeviceStatus(status: 'active' | 'locked' | 'revoked'): void;
 };
 
-const ACCOUNTS: readonly StaffUser[] = [TEST_INSPECTOR, TEST_OFFICER];
+const ACCOUNTS: readonly StaffUser[] = [TEST_INSPECTOR, TEST_OFFICER, TEST_CI, TEST_INSPECTOR_CI];
 const MAX_ATTEMPTS = 5;
 
 type FakeDevice = { deviceId: string; deviceSecret: string; user: StaffUser; pin: string; failed: number; status: 'active' | 'locked' | 'revoked' };
@@ -50,6 +51,16 @@ export function createFakeAuthService(credentials: FakeDeviceCredentialStore): F
   }
 
   const sessionFor = (user: StaffUser): Session => ({ user: { ...user, roles: [...user.roles] }, issuedAt: new Date().toISOString() });
+
+  /** Like `buildSession` in `auth.firebase.ts`: an account without an app role is signed out (ci-location-role D4). */
+  function appSession(user: StaffUser): Session {
+    if (!hasAnyModule(user.roles)) {
+      persisted = null;
+      throw new AuthError('no-app-role');
+    }
+    persisted = sessionFor(user);
+    return persisted;
+  }
 
   function enroll(user: StaffUser, pin: string) {
     seq++;
@@ -100,8 +111,7 @@ export function createFakeAuthService(credentials: FakeDeviceCredentialStore): F
       takeFailure();
       const user = ACCOUNTS.find((a) => a.email === email.trim().toLowerCase());
       if (!user || password !== TEST_PASSWORD) throw new AuthError('invalid-credentials');
-      persisted = sessionFor(user);
-      return persisted;
+      return appSession(user);
     },
 
     async signOut() {
@@ -111,7 +121,7 @@ export function createFakeAuthService(credentials: FakeDeviceCredentialStore): F
 
     async restoreSession() {
       takeFailure();
-      return persisted;
+      return persisted ? appSession(persisted.user) : null;
     },
 
     async activateWithPin(token, pin) {
@@ -121,6 +131,8 @@ export function createFakeAuthService(credentials: FakeDeviceCredentialStore): F
       if (rule) throw new PinAuthError('weak-pin', { message: rule });
       const user = FAKE_ACTIVATIONS[token];
       if (!user || usedTokens.has(token)) throw new PinAuthError('activation-invalid');
+      // The server refuses before anything is written: the token stays unused.
+      if (!hasAnyModule(user.roles)) throw new PinAuthError('no-app-role');
       usedTokens.add(token);
       const d = enroll(user, pin);
       await credentials.save({ uid: user.id, deviceId: d.deviceId, deviceSecret: d.deviceSecret, name: user.name, email: user.email });
@@ -146,6 +158,8 @@ export function createFakeAuthService(credentials: FakeDeviceCredentialStore): F
         throw new PinAuthError('wrong-pin', { attemptsLeft: MAX_ATTEMPTS - device.failed });
       }
       device.failed = 0;
+      // Correct PIN but no app role any more: no session; the phone stays enrolled.
+      if (!hasAnyModule(device.user.roles)) throw new PinAuthError('no-app-role');
       persisted = sessionFor(device.user);
       return persisted;
     },
@@ -181,6 +195,8 @@ export function createFakeActivationService(): FakeActivationService {
       if (failure) throw failure;
       const user = FAKE_ACTIVATIONS[token];
       if (!user) throw new PinAuthError('activation-invalid');
+      // The app channel (`channel: 'mobile'`) refuses accounts without an app role.
+      if (!hasAnyModule(user.roles)) throw new PinAuthError('no-app-role');
       return { name: user.name, email: user.email, roles: [...user.roles] };
     },
   };

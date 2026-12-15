@@ -33,6 +33,7 @@ export const ICONS = {
   'check-circle': { ios: 'checkmark.circle', material: 'check_circle' },
   'circle-outline': { ios: 'circle', material: 'radio_button_unchecked' },
   info: { ios: 'info.circle', material: 'info' },
+  warning: { ios: 'exclamationmark.triangle', material: 'warning' },
   // Scanner
   'qr-code-scanner': { ios: 'qrcode.viewfinder', material: 'qr_code_scanner' },
   'fact-check': { ios: 'checklist', material: 'fact_check' },
@@ -53,6 +54,10 @@ export const ICONS = {
   'notification-important': { ios: 'bell.badge', material: 'notification_important' },
   report: { ios: 'exclamationmark.octagon', material: 'report' },
   photo: { ios: 'photo', material: 'photo' },
+  // CI Location (ci-location-verification)
+  'where-to-vote': { ios: 'mappin.and.ellipse', material: 'where_to_vote' },
+  'open-in-new': { ios: 'arrow.up.right.square', material: 'open_in_new' },
+  storefront: { ios: 'storefront', material: 'storefront' },
 } as const satisfies Record<string, { ios: SFSymbol; material: AndroidSymbol }>;
 
 export type IconName = keyof typeof ICONS;

@@ -4,27 +4,55 @@
  */
 
 /**
- * Staff roles: boolean custom claims with the same key, mirrored in `officers/{uid}.roles`. The app
- * has two modules: Vendor Management (the Scanner) for `inspector` and `officer` (same rule as the
- * `verifyPass` callable), and Street Sweepers (route check-ins) for `streetSweeper` (same rule as
- * `submitRouteCheckIn`). A user with both gets a drawer to switch; CCTO and admin-only users sign in
- * to the "No modules available yet" home.
+ * Staff roles: boolean custom claims with the same key, mirrored in `officers/{uid}.roles`.
+ *
+ * App roles (ci-location-role): only `inspector`, `ciLocation` ("Credit Investigation Location") and
+ * `streetSweeper` may use the app (`APP_ROLES`, the backend's `APP_ROLES`). Every other account
+ * (officer, CCTO or admin only) is refused at sign-in with the `no-app-role` message.
+ *
+ * Two modules:
+ * - Vendor Management for `inspector` or `ciLocation`: the Scanner and Results tabs need `inspector`,
+ *   the CI Location tab needs `ciLocation`, and the Account tab is always shown.
+ * - Street Sweepers (route check-ins) for `streetSweeper` (same rule as `submitRouteCheckIn`).
+ * A user with both modules gets a drawer to switch.
  * Amendment A: a Super Admin (`superAdmin`) always holds every role claim (the backend expands it),
- * so it gets both modules with no routing change; `superAdmin` alone grants nothing.
+ * so it gets every tab and both modules with no routing change; `superAdmin` alone grants nothing.
  */
-export type AccountRole = 'officer' | 'inspector' | 'streetSweeper' | 'ccto' | 'admin' | 'superAdmin';
+export type AccountRole = 'officer' | 'inspector' | 'ciLocation' | 'streetSweeper' | 'ccto' | 'admin' | 'superAdmin';
 
-export const ACCOUNT_ROLES: readonly AccountRole[] = ['inspector', 'officer', 'streetSweeper', 'ccto', 'admin', 'superAdmin'];
+export const ACCOUNT_ROLES: readonly AccountRole[] = ['inspector', 'ciLocation', 'officer', 'streetSweeper', 'ccto', 'admin', 'superAdmin'];
 
-/** Roles that may use the Scanner tabs. */
-export const SCANNER_ROLES: readonly AccountRole[] = ['inspector', 'officer'];
+/** Roles that may use the CityPass app at all (the backend's `APP_ROLES`). */
+export const APP_ROLES: readonly AccountRole[] = ['inspector', 'ciLocation', 'streetSweeper'];
+
+/** Roles of the Vendor Management module (Scanner and/or CI Location tabs). `officer` is not an app role. */
+export const SCANNER_ROLES: readonly AccountRole[] = ['inspector', 'ciLocation'];
 
 export function hasRole(roles: readonly AccountRole[] | null | undefined, role: AccountRole): boolean {
   return !!roles?.includes(role);
 }
 
+/**
+ * Whether the user has the Vendor Management module (`inspector` or `ciLocation`). The name is kept
+ * for its callers that mean "has the other module" (the drawer, the sweepers route list).
+ */
 export function canScan(roles: readonly AccountRole[] | null | undefined): boolean {
   return SCANNER_ROLES.some((r) => hasRole(roles, r));
+}
+
+/** The Scanner and Results tabs and the scan result routes (`inspector`). */
+export function canUseScanner(roles: readonly AccountRole[] | null | undefined): boolean {
+  return hasRole(roles, 'inspector');
+}
+
+/** The CI Location tab (`ciLocation`). */
+export function canUseCiLocation(roles: readonly AccountRole[] | null | undefined): boolean {
+  return hasRole(roles, 'ciLocation');
+}
+
+/** The Vendor Management module's first tab: the Scanner for inspectors, else CI Location. */
+export function vendorLandingPath(roles: readonly AccountRole[] | null | undefined): '/' | '/ci-location' {
+  return canUseScanner(roles) ? '/' : '/ci-location';
 }
 
 /** Roles that may use the Street Sweepers module (sweeper-mobile-check-in M2). */
@@ -34,16 +62,20 @@ export function canSweep(roles: readonly AccountRole[] | null | undefined): bool
   return SWEEPER_ROLES.some((r) => hasRole(roles, r));
 }
 
-/** Whether the user has at least one module (else the "No modules available yet" home). */
+/** Whether the user has at least one module, i.e. an app role (else sign-in refuses them). */
 export function hasAnyModule(roles: readonly AccountRole[] | null | undefined): boolean {
   return canScan(roles) || canSweep(roles);
 }
 
-export type LandingPath = '/' | '/sweepers' | '/home';
+export type LandingPath = '/' | '/ci-location' | '/sweepers' | '/home';
 
-/** Where a signed-in user lands: the Scanner first, else the route list, else the home. */
+/**
+ * Where a signed-in user lands: the Scanner first, else CI Location, else the route list, else the
+ * home (a defensive fallback: sign-in refuses accounts without an app role).
+ */
 export function landingPath(roles: readonly AccountRole[] | null | undefined): LandingPath {
-  if (canScan(roles)) return '/';
+  if (canUseScanner(roles)) return '/';
+  if (canUseCiLocation(roles)) return '/ci-location';
   if (canSweep(roles)) return '/sweepers';
   return '/home';
 }
@@ -64,12 +96,17 @@ export type Session = {
   issuedAt: string;
 };
 
-export type AuthErrorCode = 'invalid-credentials' | 'too-many-requests' | 'not-authorized' | 'network' | 'unknown';
+export type AuthErrorCode = 'invalid-credentials' | 'too-many-requests' | 'not-authorized' | 'no-app-role' | 'network' | 'unknown';
+
+/** The backend's `NO_APP_ROLE_MESSAGE` (same text). */
+export const NO_APP_ROLE_MESSAGE =
+  "This account can't use the CityPass app. Ask your administrator for the Inspector or Credit Investigation Location role.";
 
 export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
   'invalid-credentials': 'Incorrect email or password.',
   'too-many-requests': 'Too many attempts. Wait a moment and try again.',
   'not-authorized': 'This account is not authorized for the CityPass scanner.',
+  'no-app-role': NO_APP_ROLE_MESSAGE,
   network: 'Could not reach the server. Check your connection and try again.',
   unknown: 'Something went wrong while signing in. Please try again.',
 };
@@ -91,8 +128,9 @@ export interface AuthService {
   signIn(email: string, password: string): Promise<Session>;
   signOut(): Promise<void>;
   /**
-   * Resolves with the persisted session, or null when signed out. Rejects with
-   * `AuthError('not-authorized')` (after signing out) when the account has no staff role claim.
+   * Resolves with the persisted session, or null when signed out. Rejects (after signing out) with
+   * `AuthError('not-authorized')` when the account has no staff role claim, and with
+   * `AuthError('no-app-role')` when it has staff roles but no app role.
    */
   restoreSession(): Promise<Session | null>;
   /**
@@ -126,6 +164,8 @@ export type PinErrorReason =
   | 'weak-pin'
   | 'unsupported'
   | 'not-authorized'
+  | 'no-app-role'
+  | 'account-not-ready'
   | 'network'
   | 'unknown';
 
@@ -137,6 +177,8 @@ export const PIN_ERROR_MESSAGES: Record<PinErrorReason, string> = {
   'weak-pin': 'Choose a different PIN.',
   unsupported: 'PIN sign-in is available in the Android app.',
   'not-authorized': 'This account is not authorized for the CityPass scanner.',
+  'no-app-role': NO_APP_ROLE_MESSAGE,
+  'account-not-ready': "This account can't sign in yet. Ask your administrator to check it in Accounts. Your activation QR still works.",
   network: 'Could not reach the server. Check your connection and try again.',
   unknown: 'Something went wrong. Please try again.',
 };
@@ -160,9 +202,10 @@ export class PinAuthError extends Error {
   }
 }
 
-/** "Inspector", "Officer", "Street Sweepers", "CCTO Personnel", "Admin". */
+/** "Inspector", "Credit Investigation Location", "Officer", "Street Sweepers", "CCTO Personnel", "Admin". */
 export const ROLE_LABELS: Record<AccountRole, string> = {
   inspector: 'Inspector',
+  ciLocation: 'Credit Investigation Location',
   officer: 'Officer',
   streetSweeper: 'Street Sweepers',
   ccto: 'CCTO Personnel',

@@ -8,7 +8,7 @@ import { Icon, type IconName } from '@packages/ui/Icon';
 import { Typography } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
-import { canScan, canSweep } from '@/services';
+import { canScan, canSweep, vendorLandingPath } from '@/services';
 
 import { styles } from './styles';
 
@@ -16,10 +16,13 @@ export const MODULE_LABELS = { scanner: 'Vendor Management', sweepers: 'Street S
 
 type ModuleItem = { route: '(scanner)' | 'sweepers'; label: string; icon: IconName; href: Href };
 
-const ITEMS: readonly ModuleItem[] = [
-  { route: '(scanner)', label: MODULE_LABELS.scanner, icon: 'qr-code-scanner', href: '/' },
-  { route: 'sweepers', label: MODULE_LABELS.sweepers, icon: 'route', href: '/sweepers' },
-];
+/** Vendor Management opens on its first tab for the user: the Scanner, or CI Location for CI-only users. */
+function moduleItems(vendorHref: Href): readonly ModuleItem[] {
+  return [
+    { route: '(scanner)', label: MODULE_LABELS.scanner, icon: 'qr-code-scanner', href: vendorHref },
+    { route: 'sweepers', label: MODULE_LABELS.sweepers, icon: 'route', href: '/sweepers' },
+  ];
+}
 
 /** The modules drawer (users with both modules): who is signed in, then the two modules with the active one marked. */
 export function ModulesDrawerContent({ state, navigation }: DrawerContentComponentProps) {
@@ -44,7 +47,7 @@ export function ModulesDrawerContent({ state, navigation }: DrawerContentCompone
         <Text style={[Typography.titleLgDisplay, { color: theme.onSurface }]}>{session?.user.name ?? ''}</Text>
       </View>
       <View style={styles.items} accessibilityRole="menu">
-        {ITEMS.map((item) => {
+        {moduleItems(vendorLandingPath(roles)).map((item) => {
           const selected = item.route === active;
           return (
             <Pressable

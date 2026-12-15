@@ -41,8 +41,11 @@ const nextTick: Scheduler = (fn) => {
 export type ReportPhotoStore = {
   offerCandidate(uri: string, options?: { preferred?: boolean }): void;
   discardCandidate(): void;
-  /** Keeps the candidate (or `uri`) for `scanId` when `status` is reportable; deletes it otherwise. */
-  attach(scanId: string, status: PassStatus, uri?: string): void;
+  /**
+   * Keeps the candidate (or `uri`) for `scanId` when `status` is reportable or `off-site` (a valid
+   * check logged as off-site, off-site-vending-report); deletes it otherwise.
+   */
+  attach(scanId: string, status: PassStatus | 'off-site', uri?: string): void;
   /** The kept photo's URI for `scanId`, or null. */
   get(scanId: string): string | null;
   subscribe(listener: () => void): () => void;
@@ -100,7 +103,7 @@ export function createReportPhotoStore(fs: ReportPhotoFiles, schedule: Scheduler
         candidate = null;
       }
       if (photo === undefined) return;
-      if (!isReportable(status) || released.has(scanId)) {
+      if ((status !== 'off-site' && !isReportable(status)) || released.has(scanId)) {
         fs.remove(photo);
         return;
       }

@@ -14,7 +14,7 @@ import { styles } from './styles';
 
 export type VendorCardProps = {
   vendor: ScanVendor;
-  result: Pick<ScanResult, 'status' | 'method'>;
+  result: Pick<ScanResult, 'status' | 'method'> & Pick<Partial<ScanResult>, 'locationVerified'>;
   content: StatusContent;
 };
 
@@ -32,6 +32,8 @@ function Row({ label, value, valueColor, mono }: { label: string; value: string;
 export function VendorCard({ vendor, result, content }: VendorCardProps) {
   const theme = useTheme();
   const c = toneColors(content.tone, theme);
+  // The pill follows the label (Pending CI is warning); the photo border and expiry keep the status tone.
+  const pill = toneColors(content.labelTone, theme);
   const checksum = checksumRow(result.status, result.method);
   return (
     <Card compact style={styles.card} testID="vendor-card">
@@ -40,7 +42,7 @@ export function VendorCard({ vendor, result, content }: VendorCardProps) {
         <View style={styles.identity}>
           <Text style={[Typography.monoMd, styles.tabular, { color: theme.primary }]}>{vendor.id}</Text>
           <Text style={[Typography.titleLgDisplay, { color: theme.onSurface }]}>{vendor.fullName}</Text>
-          <Text style={[Typography.labelSm, styles.pill, { backgroundColor: c.container, color: c.onContainer }]}>
+          <Text style={[Typography.labelSm, styles.pill, { backgroundColor: pill.container, color: pill.onContainer }]}>
             {content.label}
           </Text>
         </View>

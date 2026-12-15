@@ -1,8 +1,11 @@
-/** UA28: PIN activation and sign-in in the Firebase auth service, with injected fakes (no network). */
+/**
+ * UA28: PIN activation and sign-in in the Firebase auth service, with injected fakes (no network).
+ * ci-location-role AC22, AC23, AC25: the app-role rule on the PIN channel.
+ */
 import type { Auth, User, UserCredential } from 'firebase/auth';
 
-import type { ActivationApi } from '@/services/activation';
-import { AuthError, PinAuthError } from '@/services/auth';
+import { createActivationApi, createActivationService, toPinAuthError, type ActivationApi } from '@/services/activation';
+import { AuthError, NO_APP_ROLE_MESSAGE, PinAuthError } from '@/services/auth';
 import { createFirebaseAuthService } from '@/services/auth.firebase';
 
 import { createFakeDeviceCredentialStore } from '../../../jest/fakes/device-credential';
@@ -143,7 +146,10 @@ describe('signInWithPin', () => {
 });
 
 describe('staff roles', () => {
-  it.each([[{ streetSweeper: true }, ['streetSweeper']], [{ ccto: true }, ['ccto']], [{ admin: true }, ['admin']]])(
+  it.each([
+    [{ streetSweeper: true }, ['streetSweeper']],
+    [{ ciLocation: true }, ['ciLocation']],
+  ])(
     'claims %p get a session (PIN and email)',
     async (claims, roles) => {
       const t = setup(claims);
@@ -153,6 +159,18 @@ describe('staff roles', () => {
       expect((await t.service.signIn('e@example.test', 'pw')).user.roles).toEqual(roles);
     },
   );
+
+  // ci-location-role AC22: staff roles without an app role are refused on both channels.
+  it.each([[{ ccto: true }], [{ admin: true }], [{ officer: true }]])('claims %p are refused with no-app-role (PIN and email)', async (claims) => {
+    const t = setup(claims);
+    await t.credentials.save({ uid: 'uid-1', deviceId: DEVICE, deviceSecret: SECRET, name: 'N', email: 'e@example.test' });
+    await expect(t.service.signInWithPin('480215')).rejects.toMatchObject({ reason: 'no-app-role', message: NO_APP_ROLE_MESSAGE });
+    // The enrolled credential is kept: the role may be granted again.
+    expect(t.credentials.__value()).not.toBeNull();
+    firebaseAuth.signInWithEmailAndPassword.mockResolvedValueOnce({ user: user(claims) });
+    await expect(t.service.signIn('e@example.test', 'pw')).rejects.toMatchObject({ code: 'no-app-role', message: NO_APP_ROLE_MESSAGE });
+    expect(firebaseAuth.signOut).toHaveBeenCalled();
+  });
 
   it('no staff claim is still rejected', async () => {
     const t = setup({ team: 'north' });
@@ -171,5 +189,56 @@ describe('staff roles', () => {
     expect(await t.service.enrolledAccount()).toEqual({ name: 'QA Inspector', email: 'qa@example.test' });
     await t.service.forgetDevice();
     expect(await t.service.enrolledAccount()).toBeNull();
+  });
+});
+
+describe('account with no sign-in user on the server', () => {
+  it('maps auth-user-missing to a clear message that the QR still works', async () => {
+    const { toPinAuthError } = jest.requireActual('@/services/activation') as typeof import('@/services/activation');
+    const error = toPinAuthError(fnError('failed-precondition', { reason: 'auth-user-missing' }));
+    expect(error).toBeInstanceOf(PinAuthError);
+    expect(error.reason).toBe('account-not-ready');
+    expect(error.message).toMatch(/Your activation QR still works\.$/);
+  });
+});
+
+describe('app channel (ci-location-role AC23, AC25)', () => {
+  it('toPinAuthError maps failed-precondition no-app-role', () => {
+    const error = toPinAuthError(fnError('failed-precondition', { reason: 'no-app-role' }));
+    expect(error).toBeInstanceOf(PinAuthError);
+    expect(error).toMatchObject({ reason: 'no-app-role', message: NO_APP_ROLE_MESSAGE });
+  });
+
+  it('checkActivation sends { token, channel: "mobile" }', async () => {
+    const call = jest.fn(async () => ({ name: 'N', email: 'e@example.test', emailMasked: 'e***@example.test', roles: ['ciLocation'], expiresAt: '' }));
+    await createActivationApi(call as never).checkActivation('tok');
+    expect(call).toHaveBeenCalledWith('checkActivation', { token: 'tok', channel: 'mobile' });
+  });
+
+  it('ActivationService.check refuses a preview without an app role even when the server returned it', async () => {
+    const api = { checkActivation: jest.fn(), redeemActivationMobile: jest.fn(), signInWithPin: jest.fn() } as unknown as jest.Mocked<ActivationApi>;
+    const service = createActivationService(api);
+    api.checkActivation.mockResolvedValueOnce({ name: 'N', email: 'e@example.test', emailMasked: 'e', roles: ['officer'], expiresAt: '' });
+    await expect(service.check('tok')).rejects.toMatchObject({ reason: 'no-app-role' });
+    api.checkActivation.mockResolvedValueOnce({ name: 'N', email: 'e@example.test', emailMasked: 'e', roles: ['ciLocation'], expiresAt: '' });
+    await expect(service.check('tok')).resolves.toEqual({ name: 'N', email: 'e@example.test', roles: ['ciLocation'] });
+    api.checkActivation.mockRejectedValueOnce(fnError('failed-precondition', { reason: 'no-app-role' }));
+    await expect(service.check('tok')).rejects.toMatchObject({ reason: 'no-app-role' });
+  });
+
+  it('a server no-app-role on PIN sign-in keeps the credential and creates no session', async () => {
+    const t = setup();
+    await t.credentials.save({ uid: 'uid-1', deviceId: DEVICE, deviceSecret: SECRET, name: 'N', email: 'e@example.test' });
+    t.activation.signInWithPin.mockRejectedValueOnce(fnError('failed-precondition', { reason: 'no-app-role' }));
+    await expect(t.service.signInWithPin('480215')).rejects.toMatchObject({ reason: 'no-app-role' });
+    expect(t.signInWithCustomToken).not.toHaveBeenCalled();
+    expect(await t.service.enrolledAccount()).toEqual({ name: 'N', email: 'e@example.test' });
+  });
+
+  it('a server no-app-role on activation saves nothing', async () => {
+    const t = setup();
+    t.activation.redeemActivationMobile.mockRejectedValueOnce(fnError('failed-precondition', { reason: 'no-app-role' }));
+    await expect(t.service.activateWithPin('tok', '480215')).rejects.toMatchObject({ reason: 'no-app-role' });
+    expect(t.save).not.toHaveBeenCalled();
   });
 });

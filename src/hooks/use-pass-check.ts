@@ -5,6 +5,7 @@ import { useScanHistory } from '@/hooks/use-scan-history';
 import {
   AUTH_ERROR_MESSAGES,
   SCAN_ERROR_MESSAGES,
+  locationService,
   ScanError,
   scanService,
   type PrintedCard,
@@ -29,6 +30,16 @@ export type PassCheck = {
 /** `invalid-argument` on a check of card details read from a photo (not a typed ID). */
 export const CARD_CHECK_INVALID_MESSAGE = "Couldn't read the card. Retake the photo.";
 
+/** Why a check went without a location: location not allowed or switched off, or no position in time. */
+async function locationIssue(): Promise<'off' | 'no-fix'> {
+  try {
+    const [permission, enabled] = await Promise.all([locationService.getPermission(), locationService.servicesEnabled()]);
+    return permission.status === 'granted' && enabled ? 'no-fix' : 'off';
+  } catch {
+    return 'off';
+  }
+}
+
 /** Scanner check flow for scanned QR codes (with the printed card, when there is one). */
 export function usePassCheck(): PassCheck {
   const { signOut } = useAuth();
@@ -44,7 +55,10 @@ export function usePassCheck(): PassCheck {
       setChecking(true);
       setError(null);
       try {
-        const result = await scanService.verifyQr(value, printed);
+        // Where the check is made, for the off-site check (at most 4 s; none when not allowed).
+        const location = await locationService.scanFix().catch(() => null);
+        const checked = await scanService.verifyQr(value, printed, location);
+        const result: ScanResult = location ? { ...checked, locationChecked: true } : { ...checked, locationChecked: false, locationIssue: await locationIssue() };
         add(result);
         return result;
       } catch (e) {

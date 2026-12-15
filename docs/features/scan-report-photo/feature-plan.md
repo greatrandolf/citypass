@@ -10,6 +10,7 @@
   - **D4 UI:** for a reportable result that has a kept photo, a **"View captured photo"** button opens a full-size viewer that also shows the status. The existing **Report** button sends the report **with** the photo. With no photo (for example a typed-ID check on web), Report works as it does today. Upload progress and errors are shown, with retry. The report can still be recorded only once.
   - **D5 Privacy:** the photo is uploaded only when the inspector taps Report.
 - **Builds on:** `printed-id-match` (with Amendments A and B), `card-read-progress`, `scanner-core`.
+- **Related:** `citypass-portal/docs/features/inspector-reports-log/feature-plan.md` (the portal Inspection Reports log). It adds an optional report note and location, and a report outbox ("Not sent yet") that keeps the prepared photo in the app cache (`report-outbox/`) for at most 24 h while a report cannot be sent. That is a deliberate exception to D3 above (its D10, Q3). The privacy helper there now reads "The photo, your note and your location are sent to Cebu City for investigation."
 - **Testing:** Jest, typecheck, lint, the backend unit tests and the emulator tests run on the dev machine. Android device testing is done by the user on an EAS preview APK. No simulator.
 
 ## Open questions (the defaults below are used unless the user says otherwise)

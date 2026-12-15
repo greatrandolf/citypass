@@ -11,6 +11,10 @@ describe('cityPassToken', () => {
   it.each([
     `https://cebucitypass.com/v#${TOKEN}`,
     `https://citypass-portal.expo.app/v#${TOKEN}`,
+    // qr-link-web-app: cards printed from 2026-12-09 link to the Firebase Hosting address.
+    `https://citypass-29c3b.web.app/v#${TOKEN}`,
+    // qr-link-cebu-domain: cards printed from 2026-12-10 link to the city domain.
+    `https://cebu.citypass.ph/v#${TOKEN}`,
     `http://192.168.1.20:8081/v#${TOKEN}`,
     `HTTPS://EXAMPLE.TEST#${TOKEN}`,
     `https://example.test/any/other/path?x=1#${TOKEN}`,

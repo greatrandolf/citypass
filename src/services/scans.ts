@@ -61,13 +61,31 @@ export type RecordedAction = {
   withPhoto?: boolean;
 };
 
-/** Options of `recordAction`. */
+/**
+ * Where a report was made (inspector-reports-log D9): rounded to 5 decimals (about 1 m); the
+ * accuracy in metres when the fix had one. Never written into the photo or into logs.
+ */
+export type ReportLocation = { lat: number; lng: number; accuracyM?: number };
+
+/** At most this many characters of the optional report note (after trimming; D8). */
+export const REPORT_NOTE_MAX = 500;
+
+/** Options of `recordAction`. Only a `reported` action may carry any of them. */
 export type RecordActionOptions = {
   /**
    * Local file URI of the captured ID-card photo to send with a `reported` action. The service
    * shrinks it to a JPEG and sends it in the same call; the caller keeps owning (and deletes) `photoUri`.
    */
   photoUri?: string;
+  /**
+   * The report JPEG already prepared (`prepareReportPhoto`), as base64: sent as is. Used by the
+   * report outbox (D10), which keeps the prepared photo while a report is not sent yet.
+   */
+  photoBase64?: string;
+  /** The trimmed note for the investigation (sent as `reportNote`; a blank note is never sent). */
+  note?: string;
+  /** Where the report was made (sent as `reportLocation`). */
+  location?: ReportLocation;
 };
 
 export type ScanResult = {
@@ -94,6 +112,20 @@ export type ScanResult = {
   cardRead?: PrintedCard;
   /** Set once the follow-up has been recorded. */
   recorded?: RecordedAction;
+  /**
+   * Only when the vendor was checked more than 300 m from their pinned business location: the
+   * server logged the check as an Inspection Report (off-site-vending-report).
+   */
+  offSite?: { distanceM: number; limitM: number };
+  /** False when the check carried no location, so the designated area could not be checked. */
+  locationChecked?: boolean;
+  /** Why there was no location: not allowed / turned off, or no position in time. */
+  locationIssue?: 'off' | 'no-fix';
+  /**
+   * ci-pending-status: false = the vendor's location is not verified on site yet (Pending CI);
+   * true = verified; absent = unknown (an older backend), shown as before. A scan-time snapshot.
+   */
+  locationVerified?: boolean;
 };
 
 export type ScanErrorCode =
@@ -135,7 +167,7 @@ export interface ScanService {
    * Vendor ID (string, normalized) or the details read from the card (`PrintedCard`). Rejects with
    * `ScanError`.
    */
-  verifyQr(token: string, printed?: string | PrintedCard): Promise<ScanResult>;
+  verifyQr(token: string, printed?: string | PrintedCard, scanLocation?: ReportLocation | null): Promise<ScanResult>;
   /**
    * Records the follow-up on the caller's own scan, once (`recordScanAction`). With
    * `options.photoUri` (only for `reported`), the photo is resized, re-encoded as JPEG and sent in
@@ -143,6 +175,11 @@ export interface ScanService {
    * (`upload` / `photo-rejected` for photo failures).
    */
   recordAction(scanId: string, action: ScanAction, options?: RecordActionOptions): Promise<RecordedAction>;
+  /**
+   * Shrinks the photo at a local URI to the report JPEG and returns it as base64 (for the report
+   * outbox). Rejects with `ScanError('photo-rejected')` when it cannot be prepared.
+   */
+  prepareReportPhoto(uri: string): Promise<string>;
   /** Download URL for a vendor photo Storage path. */
   photoUrl(path: string): Promise<string>;
 }

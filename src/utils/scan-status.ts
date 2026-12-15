@@ -26,7 +26,21 @@ export type StatusContent = {
   text: string;
   /** Short label for lists and the vendor card pill. */
   label: string;
+  /** Colour of `label` (the pill and the history label): `tone`, except warning for Pending CI. */
+  labelTone: StatusTone;
 };
+
+/** ci-pending-status: the label of a valid pass whose location is not verified on site yet. */
+export const PENDING_CI_LABEL = 'Pending CI';
+
+/** ci-pending-status D6: the yellow box under the vendor card. */
+export const PENDING_CI_TEXT =
+  "Location pending credit investigation. An inspector must verify this vendor's location on site with CI Location.";
+
+/** A valid pass whose location the server reported as not verified on site (absent = unknown → not pending). */
+export function isPendingCi(result: Pick<ScanResult, 'status'> & Pick<Partial<ScanResult>, 'locationVerified'>): boolean {
+  return result.status === 'valid' && result.locationVerified === false;
+}
 
 export type ActionContent = {
   action: ScanAction;
@@ -56,8 +70,16 @@ export function isDetailMismatch(fieldChecks: readonly FieldCheck[] | undefined)
 }
 
 export function statusContent(
-  result: Pick<ScanResult, 'status' | 'method' | 'vendor' | 'checkedAt'> & Pick<Partial<ScanResult>, 'fieldChecks'>,
+  result: Pick<ScanResult, 'status' | 'method' | 'vendor' | 'checkedAt'> & Pick<Partial<ScanResult>, 'fieldChecks' | 'locationVerified'>,
 ): StatusContent {
+  const content = baseStatusContent(result);
+  if (isPendingCi(result)) return { ...content, label: PENDING_CI_LABEL, labelTone: 'warning' };
+  return { ...content, labelTone: content.tone };
+}
+
+function baseStatusContent(
+  result: Pick<ScanResult, 'status' | 'method' | 'vendor' | 'checkedAt'> & Pick<Partial<ScanResult>, 'fieldChecks'>,
+): Omit<StatusContent, 'labelTone'> {
   const manual = result.method === 'manual';
   switch (result.status) {
     case 'valid':
@@ -216,4 +238,25 @@ export function fieldCheckContent(status: FieldCheckStatus): FieldCheckContent {
     case 'unread':
       return { symbol: '–', text: NOT_READ, tone: 'neutral' };
   }
+}
+
+/** Off-site check (off-site-vending-report): the vendor was checked away from their pinned stall. */
+export const OFF_SITE_TITLE = 'Not in designated area';
+
+/** A valid/expired check made without a location: the 300 m check could not run. */
+export const AREA_NOT_CHECKED_TEXT =
+  "Designated area not checked: location is off. Allow location for CityPass Verifier to check that the vendor is within 300 m of their business location.";
+
+/** Location is allowed but no position came in time (e.g. indoors, GPS still starting). */
+export const AREA_NO_FIX_TEXT =
+  "Designated area not checked: your position wasn't found in time. Move to an open spot, wait a few seconds on the scanner, then scan again.";
+
+/** "1.2 km" / "450 m" from metres. */
+export function formatDistance(meters: number): string {
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+}
+
+/** "450 m from the vendor's pinned business location (limit 300 m). Logged to Inspection Reports." */
+export function offSiteText(distanceM: number, limitM = 300): string {
+  return `${formatDistance(distanceM)} from the vendor's pinned business location (limit ${limitM} m). Logged to Inspection Reports.`;
 }

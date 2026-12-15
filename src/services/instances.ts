@@ -1,6 +1,6 @@
 /**
  * The app's service instances: Firebase Authentication (email/password and PIN), the activation
- * check, the Firebase scan service, the Street Sweepers service, and this phone's device credential store. Firebase itself
+ * check, the Firebase scan service, the Street Sweepers service, the CI Location service, and this phone's device credential store. Firebase itself
  * initializes lazily on first use, never at import time (SSR-safe). Jest replaces this module with
  * in-memory fakes (`jest/fakes/`, wired in `jest.setup.tsx`).
  */
@@ -8,6 +8,8 @@ import * as Device from 'expo-device';
 
 import { createActivationApi, createActivationService, type ActivationService } from '@/services/activation';
 import type { AuthService } from '@/services/auth';
+import type { CiLocationService } from '@/services/ci-location';
+import { createFirebaseCiLocationService } from '@/services/ci-location.firebase';
 import { createFirebaseAuthService } from '@/services/auth.firebase';
 // `.web.ts` on web: no secure storage, so PIN sign-in is unsupported there.
 import { secureDeviceCredentialStore } from '@/services/device-credential';
@@ -43,4 +45,10 @@ export const sweeperService: SweeperService = createFirebaseSweeperService({
   call: callFunction,
   // `.web.ts` on web (always rejects): check-ins are Android-only.
   prepareJpeg: prepareReportJpeg,
+});
+
+export const ciLocationService: CiLocationService = createFirebaseCiLocationService({
+  call: callFunction,
+  // `.web.ts` on web (always rejects): CI Location is Android-only.
+  prepareReportJpeg,
 });

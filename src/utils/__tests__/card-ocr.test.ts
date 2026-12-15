@@ -249,6 +249,70 @@ describe('parseCardText', () => {
     expect(reading.businessType).toBeNull();
   });
 
+  describe('the business type right above "… Mayor" is kept (verifier-business-type-before-mayor)', () => {
+    // User report: a card with a 2-line association and business type "KEYCHAIN" showed the business
+    // type as "ASSOCIATION". The line above "Cebu City Mayor" was always dropped as the issuer, so when
+    // OCR read the issuer elsewhere, joined it to the Mayor line or missed it, the business type was
+    // dropped instead. Synthetic data only.
+    const HEAD = ['CEBU CITY FEDERATION OF\nAMBULANT VENDORS\nASSOCIATION', 'AT', 'ID NO: CEB-VND-2026-0418', 'ALPHA B. TESTVENDOR'];
+    const ASSOC = 'SAMPLE UNITED VENDORS and PHOTOGRAPHERS\nASSOCIATION';
+    const VALID = 'Valid Until: Dec 08, 2027';
+    const EXPECTED = {
+      vendorId: 'CEB-VND-2026-0418',
+      fullName: 'ALPHA B. TESTVENDOR',
+      associationName: 'SAMPLE UNITED VENDORS and PHOTOGRAPHERS ASSOCIATION',
+      businessType: 'KEYCHAIN',
+      expiryDate: '2027-12-08',
+    };
+    it.each<[string, string[]]>([
+      ['issuer above Mayor (the printed order)', [...HEAD, ASSOC, 'KEYCHAIN', 'Nestor Dionson Archival\nCebu City Mayor', VALID]],
+      ['issuer read after Mayor', [...HEAD, ASSOC, 'KEYCHAIN', 'Cebu City Mayor', 'Nestor Dionson Archival', VALID]],
+      ['issuer not read', [...HEAD, ASSOC, 'KEYCHAIN', 'Cebu City Mayor', VALID]],
+      ['issuer joined to the Mayor line', [...HEAD, ASSOC, 'KEYCHAIN', 'Nestor Dionson Archival Cebu City Mayor', VALID]],
+      ['issuer read in upper case with OCR slips', [...HEAD, ASSOC, 'KEYCHAIN', 'NESTOR D1ONSON ARCHlVAL', 'Cebu City Mayor', VALID]],
+      ['issuer in the business type block', [...HEAD, ASSOC, 'KEYCHAIN\nNestor Dionson Archival', 'Cebu City Mayor', VALID]],
+    ])('%s → business type KEYCHAIN', (_, blocks) => {
+      expect(toPrintedCard(parseCardText(blocks))).toStrictEqual(EXPECTED);
+    });
+
+    it('an upper-case issuer read elsewhere is never a detail', () => {
+      const reading = parseCardText([...HEAD, ASSOC, 'KEYCHAIN', 'Cebu City Mayor', 'NESTOR DIONSON ARCHIVAL', VALID]);
+      expect(reading.businessType).toBe('KEYCHAIN');
+    });
+
+    it('the issuer read with O/0 and L/1 slips above Mayor is dropped', () => {
+      const blocks = [...HEAD, ASSOC, 'KEYCHAIN', 'NESTOR DI0NSON ARCHIVA1', 'Cebu City Mayor', VALID];
+      expect(toPrintedCard(parseCardText(blocks))).toStrictEqual(EXPECTED);
+    });
+
+    // Fix cycle 1: the issuer's surnames alone are never fixed text; vendor details containing them
+    // are read in full. Synthetic data only.
+    it.each<[string, string[], Partial<typeof EXPECTED>]>([
+      [
+        'a name containing DIONSON',
+        ['ID NO: CEB-VND-2026-0418', 'MARIA L. DIONSON', ASSOC, 'KEYCHAIN', 'Nestor Dionson Archival', 'Cebu City Mayor', VALID],
+        { fullName: 'MARIA L. DIONSON' },
+      ],
+      [
+        'a name containing ARCHIVAL',
+        ['ID NO: CEB-VND-2026-0418', 'PEDRO S. ARCHIVAL', ASSOC, 'KEYCHAIN', 'Nestor Dionson Archival', 'Cebu City Mayor', VALID],
+        { fullName: 'PEDRO S. ARCHIVAL' },
+      ],
+      [
+        'an association DIONSON VENDORS ASSOCIATION',
+        [...HEAD, 'DIONSON VENDORS ASSOCIATION', 'KEYCHAIN', 'Nestor Dionson Archival', 'Cebu City Mayor', VALID],
+        { associationName: 'DIONSON VENDORS ASSOCIATION' },
+      ],
+      [
+        'a business type containing ARCHIVAL right above Mayor',
+        [...HEAD, ASSOC, 'ARCHIVAL PRINTS', 'Cebu City Mayor', VALID],
+        { businessType: 'ARCHIVAL PRINTS' },
+      ],
+    ])('%s is read in full', (_, blocks, override) => {
+      expect(toPrintedCard(parseCardText(blocks))).toStrictEqual({ ...EXPECTED, ...override });
+    });
+  });
+
   it('send path pin: a name wrapped at a hyphen is sent as read, never joined (no real vendor data)', () => {
     // The display-only join lives in card-read-display.ts (CardChecks). Joining here changed server
     // verdicts for other cards; the server's compareCard re-splits the words at the record's boundaries.

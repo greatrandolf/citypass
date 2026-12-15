@@ -2,7 +2,7 @@
   "expo": {
     "name": "CityPass Verifier",
     "slug": "citypass",
-    "version": "1.2.0",
+    "version": "1.3.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "citypass",
@@ -46,7 +46,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow CityPass Verifier to use the camera to scan vendor ID QR codes and take street-sweeping check-in photos.",
+          "cameraPermission": "Allow CityPass Verifier to use the camera to scan vendor ID QR codes, take street-sweeping check-in photos and storefront photos.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
@@ -55,7 +55,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow CityPass Verifier to use your location to verify street-sweeping check-ins.",
+          "locationWhenInUsePermission": "Allow CityPass Verifier to use your location to verify street-sweeping check-ins, to verify a vendor's store location and, if you choose, to add where an inspection report was made.",
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": false
         }

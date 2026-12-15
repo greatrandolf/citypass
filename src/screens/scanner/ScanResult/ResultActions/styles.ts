@@ -5,4 +5,5 @@ export const styles = StyleSheet.create({
   primary: { minHeight: 48 },
   helper: { textAlign: 'center' },
   error: { textAlign: 'center' },
+  queued: { gap: 10 },
 });

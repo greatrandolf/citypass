@@ -1,8 +1,10 @@
 /**
  * Foreground location for the check-in screen (plan M6). While `active` (the screen is focused) it
  * asks for permission, checks precise location and location services, then watches high-accuracy
- * fixes; the subscription is removed on blur or unmount. Never used anywhere else, so vendor-only
- * users are never asked. Coming back to the app (e.g. from Settings) checks again.
+ * fixes; the subscription is removed on blur or unmount. Also used by the CI Location tab
+ * (ci-location-verification), only after its rationale (`explainCiLocationOnce`) and only for
+ * inspectors; nowhere else, so vendor-only users are never asked. Coming back to the app (e.g. from
+ * Settings) checks again.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';

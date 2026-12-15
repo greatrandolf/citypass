@@ -12,6 +12,7 @@ export function appRoutes(): MockContextConfig {
     '(app)/(scanner)/_layout': require('@/app/(app)/(scanner)/_layout'),
     '(app)/(scanner)/(tabs)/_layout': require('@/app/(app)/(scanner)/(tabs)/_layout'),
     '(app)/(scanner)/(tabs)/index': require('@/app/(app)/(scanner)/(tabs)/index'),
+    '(app)/(scanner)/(tabs)/ci-location': require('@/app/(app)/(scanner)/(tabs)/ci-location'),
     '(app)/(scanner)/(tabs)/results': require('@/app/(app)/(scanner)/(tabs)/results'),
     '(app)/(scanner)/(tabs)/account': require('@/app/(app)/(scanner)/(tabs)/account'),
     '(app)/(scanner)/result/[scanId]': require('@/app/(app)/(scanner)/result/[scanId]'),

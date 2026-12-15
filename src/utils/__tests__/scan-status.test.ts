@@ -9,6 +9,9 @@ import {
   fieldCheckContent,
   historyTitle,
   isDetailMismatch,
+  isPendingCi,
+  PENDING_CI_LABEL,
+  PENDING_CI_TEXT,
   ownerStatusContent,
   statusContent,
   statusTone,
@@ -43,7 +46,7 @@ describe('statusContent', () => {
     ],
     ['revoked', 'error', 'block', 'Pass Revoked', "This vendor's pass has been revoked by the City Market office.", 'Revoked'],
   ] as const)('%s', (status, tone, icon, title, text, label) => {
-    expect(statusContent({ ...base, status })).toEqual({ tone, icon, title, text, label });
+    expect(statusContent({ ...base, status })).toEqual({ tone, icon, title, text, label, labelTone: tone });
     expect(statusTone(status)).toBe(tone);
   });
 
@@ -170,5 +173,50 @@ describe('isReportable (scan-report-photo AC5)', () => {
   it('is false for valid and expired', () => {
     expect(isReportable('valid')).toBe(false);
     expect(isReportable('expired')).toBe(false);
+  });
+});
+
+describe('Pending CI (ci-pending-status AC8, AC9)', () => {
+  const ALL: PassStatus[] = ['valid', 'expired', 'not-registered', 'tampered', 'id-mismatch', 'mismatch', 'revoked'];
+
+  it('a valid pass with an unverified location is labelled Pending CI in warning; the rest is unchanged', () => {
+    const plain = statusContent({ ...base, status: 'valid' });
+    expect(statusContent({ ...base, status: 'valid', locationVerified: false })).toEqual({
+      ...plain,
+      label: 'Pending CI',
+      labelTone: 'warning',
+    });
+    expect(plain).toMatchObject({ tone: 'success', title: 'Valid & Registered ID', label: 'Active Pass', labelTone: 'success' });
+    expect(PENDING_CI_LABEL).toBe('Pending CI');
+    expect(PENDING_CI_TEXT).toBe(
+      "Location pending credit investigation. An inspector must verify this vendor's location on site with CI Location.",
+    );
+  });
+
+  it('a verified or unknown (older backend) valid pass stays Active Pass in success', () => {
+    for (const locationVerified of [true, undefined]) {
+      expect(statusContent({ ...base, status: 'valid', locationVerified })).toMatchObject({
+        tone: 'success',
+        label: 'Active Pass',
+        labelTone: 'success',
+      });
+    }
+  });
+
+  it('every other status ignores the flag, with labelTone === tone', () => {
+    for (const status of ALL.filter((s) => s !== 'valid')) {
+      const without = statusContent({ ...base, status });
+      const pending = statusContent({ ...base, status, locationVerified: false });
+      expect(pending).toEqual(without);
+      expect(pending.labelTone).toBe(pending.tone);
+    }
+  });
+
+  it('isPendingCi only for a valid pass with locationVerified === false', () => {
+    for (const status of ALL) {
+      expect(isPendingCi({ status, locationVerified: false })).toBe(status === 'valid');
+      expect(isPendingCi({ status, locationVerified: true })).toBe(false);
+      expect(isPendingCi({ status })).toBe(false);
+    }
   });
 });

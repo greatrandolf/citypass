@@ -15,6 +15,23 @@ export const TEST_INSPECTOR: StaffUser = {
   roles: ['inspector'],
 };
 
+/** Credit Investigation Location only (ci-location-role): CI Location and Account tabs. */
+export const TEST_CI: StaffUser = {
+  id: 'ci-test-1',
+  name: 'Test Ci',
+  email: 'ci@example.test',
+  roles: ['ciLocation'],
+};
+
+/** Inspector and Credit Investigation Location: every Vendor Management tab. */
+export const TEST_INSPECTOR_CI: StaffUser = {
+  id: 'inspector-ci-test-1',
+  name: 'Test Inspector Ci',
+  email: 'inspector-ci@example.test',
+  roles: ['inspector', 'ciLocation'],
+};
+
+/** Officer only: a portal role, refused by the app (ci-location-role D4). */
 export const TEST_OFFICER: StaffUser = {
   id: 'officer-test-1',
   name: 'Test Officer',
@@ -94,6 +111,7 @@ export const TEST_SWEEPER: StaffUser = {
   roles: ['streetSweeper'],
 };
 
+/** CCTO only: refused by the app (no app role). */
 export const TEST_CCTO: StaffUser = { id: 'ccto-test-1', name: 'Test Ccto', email: 'ccto@example.test', roles: ['ccto'] };
 
 /** A 43-char base64url token like the backend's (synthetic). */
@@ -105,6 +123,9 @@ export function fakeActivationToken(label: string): string {
 export const FAKE_ACTIVATIONS: Readonly<Record<string, StaffUser>> = {
   [fakeActivationToken('Inspector')]: TEST_INSPECTOR,
   [fakeActivationToken('Sweeper')]: TEST_SWEEPER,
+  [fakeActivationToken('Ci')]: TEST_CI,
+  // No app role: the app channel refuses it (the same link still sets a portal password).
+  [fakeActivationToken('Officer')]: TEST_OFFICER,
 };
 
 export function activationLink(token: string, origin = 'https://portal.example.test'): string {

@@ -31,6 +31,13 @@ export type VerifyPassDto = {
   ownerStatus?: OwnerStatus;
   /** Only when the request had `printed` and the QR owner's record was compared. */
   fieldChecks?: FieldCheck[];
+  /** Only when the vendor was checked more than 300 m from their pin (logged as a report). */
+  offSite?: { distanceM: number; limitM: number };
+  /**
+   * ci-pending-status: true when the vendor's location was verified on site. Only with `vendor`;
+   * absent from older backends.
+   */
+  locationVerified?: boolean;
 };
 
 export type ScanActionDto = {
@@ -39,7 +46,14 @@ export type ScanActionDto = {
   actionAt: string;
   /** True when the report photo was stored and linked (scan-report-photo). */
   reportPhoto?: boolean;
+  /** True when the report note was stored (inspector-reports-log). */
+  note?: boolean;
+  /** True when the report location was stored (inspector-reports-log). */
+  location?: boolean;
 };
+
+/** Where a report was made (inspector-reports-log D9; `accuracyM` in metres, optional). */
+export type ReportLocationDto = { lat: number; lng: number; accuracyM?: number };
 
 /** The ID-card photo sent with a `reported` action (base64 JPEG, at most 2 MB decoded). */
 export type ReportPhotoDto = { contentType: 'image/jpeg'; data: string };
@@ -80,14 +94,39 @@ export type CheckInDto = {
   rating?: number | null;
 };
 
+/** CI Location (ci-location-verification): a vendor's pin and where it came from. */
+export type CiLocationDto = {
+  vendor: PassVendorSummaryDto;
+  passStatus: 'valid' | 'expired';
+  location: { lat: number; lng: number } | null;
+  source: 'on-site' | 'portal' | null;
+  verification: { byName: string; at: string; accuracyM: number } | null;
+};
+
+export type SetVerifiedLocationDto = CiLocationDto & { previousLocation: { lat: number; lng: number } | null; movedM: number | null };
+
+export type SetVerifiedLocationReq = {
+  token: string;
+  lat: number;
+  lng: number;
+  accuracyM: number;
+  storePhoto: { contentType: 'image/jpeg'; data: string };
+  expectedLocation: string | null;
+};
+
 /** Callable name → request and response types. */
 export type CallableContract = {
-  verifyPass: { req: { token: string; printedId?: string; printed?: PrintedCard }; res: VerifyPassDto };
-  recordScanAction: { req: { scanId: string; action: ScanAction; reportPhoto?: ReportPhotoDto }; res: ScanActionDto };
-  checkActivation: { req: { token: string }; res: CheckActivationDto };
+  verifyPass: { req: { token: string; printedId?: string; printed?: PrintedCard; scanLocation?: ReportLocationDto }; res: VerifyPassDto };
+  recordScanAction: {
+    req: { scanId: string; action: ScanAction; reportPhoto?: ReportPhotoDto; reportNote?: string; reportLocation?: ReportLocationDto };
+    res: ScanActionDto;
+  };
+  checkActivation: { req: { token: string; channel?: 'mobile' | 'web' }; res: CheckActivationDto };
   redeemActivationMobile: { req: { token: string; pin: string; deviceLabel?: string }; res: RedeemMobileDto };
   signInWithPin: { req: { deviceId: string; deviceSecret: string; pin: string }; res: { customToken: string } };
   submitRouteCheckIn: { req: SubmitRouteCheckInReq; res: CheckInDto };
+  getVendorLocation: { req: { token: string }; res: CiLocationDto };
+  setVerifiedLocation: { req: SetVerifiedLocationReq; res: SetVerifiedLocationDto };
 };
 
 export type CallableName = keyof CallableContract;

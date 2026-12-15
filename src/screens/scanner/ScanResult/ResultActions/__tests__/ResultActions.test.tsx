@@ -7,6 +7,7 @@ import { useScanHistory } from '@/hooks/use-scan-history';
 import { authService, ScanError, scanService, type ScanResult } from '@/services';
 
 import { PHOTO_HELPER_TEXT, ResultActions } from '..';
+import { REPORT_NOTE_LABEL } from '../../ReportNote';
 import { fakeQr, FAKE_VENDORS, TAMPERED_QR, TEST_INSPECTOR, type FakeAuthService, type FakeScanService } from '../../../../../../jest/fakes';
 import { AppProviders } from '../../../../../../jest/providers';
 
@@ -103,5 +104,33 @@ describe('ResultActions', () => {
     expect(screen.getByTestId('view-photo')).toBeDisabled();
     await act(async () => hold.release());
     await screen.findByTestId('action-done');
+  });
+
+  // inspector-reports-log AC19, AC22: without the report outbox (no provider) the report is sent
+  // directly, as before, now with the optional note.
+  it('the note field is shown for an unrecorded report only, and its trimmed text is sent', async () => {
+    await renderActions(TAMPERED_QR, null);
+    const field = screen.getByLabelText(REPORT_NOTE_LABEL);
+    expect(field).toHaveProp('maxLength', 500);
+    await fireEvent.changeText(field, '  Vendor left before the check  ');
+    expect(screen.getByText('32/500 characters')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Report Invalid ID' }));
+    await screen.findByTestId('action-done');
+    expect(fakeScans.__calls.recordActionOptions).toEqual([{ note: 'Vendor left before the check' }]);
+    expect(screen.queryByLabelText(REPORT_NOTE_LABEL)).toBeNull();
+  });
+
+  it('a valid result shows no note field', async () => {
+    await renderActions(fakeQr(FAKE_VENDORS[0].id), null);
+    expect(screen.queryByLabelText(REPORT_NOTE_LABEL)).toBeNull();
+  });
+
+  it('without the outbox a network failure is not queued: the error shows and Report stays', async () => {
+    await renderActions(TAMPERED_QR, null);
+    fakeScans.__failNext(new ScanError('network'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Report Invalid ID' }));
+    expect(await screen.findByTestId('action-error')).toHaveTextContent('Could not reach the registry. Check your connection and try again.');
+    expect(screen.getByRole('button', { name: 'Report Invalid ID' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('report-not-sent')).toBeNull();
   });
 });

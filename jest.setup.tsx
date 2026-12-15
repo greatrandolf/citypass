@@ -19,6 +19,9 @@ jest.mock('expo-location', () => require('./jest/fakes/location').locationModule
 jest.mock('expo-crypto', () => require('./jest/fakes/crypto').cryptoModule);
 jest.mock('@/services/check-in-outbox-files', () => require('./jest/fakes/check-in-outbox-files').checkInOutboxFilesModule);
 
+// Inspection reports (inspector-reports-log): an in-memory report outbox folder (no disk access).
+jest.mock('@/services/report-outbox-files', () => require('./jest/fakes/report-outbox-files').reportOutboxFilesModule);
+
 // Safe-area insets of zero.
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
@@ -40,4 +43,5 @@ beforeEach(() => {
   require('./jest/fakes/location').locationControl.reset();
   require('./jest/fakes/crypto').cryptoControl.reset();
   require('./jest/fakes/check-in-outbox-files').outboxFilesControl.reset();
+  require('./jest/fakes/report-outbox-files').reportOutboxFilesControl.reset();
 });

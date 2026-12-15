@@ -1,7 +1,7 @@
 /** Firebase auth service with `firebase/auth` mocked at module level (no network). */
 import type { Auth, User } from 'firebase/auth';
 
-import { AuthError } from '@/services/auth';
+import { AuthError, NO_APP_ROLE_MESSAGE } from '@/services/auth';
 import { createFirebaseAuthService } from '@/services/auth.firebase';
 
 import { createFakeDeviceCredentialStore } from '../../../jest/fakes/device-credential';
@@ -89,9 +89,9 @@ describe('createFirebaseAuthService', () => {
   });
 
   it('refreshes the token once when the claim is missing (granted after sign-in)', async () => {
-    const u = user({}, { officer: true });
+    const u = user({}, { inspector: true });
     firebaseAuth.signInWithEmailAndPassword.mockResolvedValue({ user: u });
-    expect((await setup().signIn('a@example.test', 'pw')).user.roles).toEqual(['officer']);
+    expect((await setup().signIn('a@example.test', 'pw')).user.roles).toEqual(['inspector']);
     expect(u.getIdTokenResult).toHaveBeenCalledWith(true);
   });
 
@@ -128,6 +128,33 @@ describe('createFirebaseAuthService', () => {
     mockAuthState.user = user({});
     await expect(setup().restoreSession()).rejects.toMatchObject({ code: 'not-authorized' });
     expect(firebaseAuth.signOut).toHaveBeenCalled();
+  });
+
+  // ci-location-role AC22: staff roles without an app role are refused with no-app-role.
+  it.each([[{ officer: true }], [{ ccto: true }], [{ admin: true }], [{ officer: true, admin: true }]])(
+    'email/password sign-in with claims %j signs out and rejects with no-app-role',
+    async (claims) => {
+      firebaseAuth.signInWithEmailAndPassword.mockResolvedValue({ user: user(claims) });
+      const error = await setup()
+        .signIn('a@example.test', 'pw')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AuthError);
+      expect(error).toMatchObject({ code: 'no-app-role', message: NO_APP_ROLE_MESSAGE });
+      expect(firebaseAuth.signOut).toHaveBeenCalled();
+    },
+  );
+
+  it('a restored officer-only account is signed out with no-app-role', async () => {
+    mockAuthState.user = user({ officer: true });
+    await expect(setup().restoreSession()).rejects.toMatchObject({ code: 'no-app-role', message: NO_APP_ROLE_MESSAGE });
+    expect(firebaseAuth.signOut).toHaveBeenCalled();
+  });
+
+  it('a ciLocation-only account builds a session', async () => {
+    firebaseAuth.signInWithEmailAndPassword.mockResolvedValue({ user: user({ ciLocation: true }) });
+    expect((await setup().signIn('a@example.test', 'pw')).user.roles).toEqual(['ciLocation']);
+    mockAuthState.user = user({ ciLocation: true });
+    expect((await setup().restoreSession())?.user.roles).toEqual(['ciLocation']);
   });
 
   it('reports an external sign-out once, but not its own', async () => {

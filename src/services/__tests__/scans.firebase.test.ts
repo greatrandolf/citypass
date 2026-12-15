@@ -38,6 +38,16 @@ describe('toScanResult', () => {
     });
   });
 
+  it('maps locationVerified only when it is a boolean (ci-pending-status AC7)', () => {
+    const dto = { status: 'valid' as const, vendor: VENDOR, checkedAt: CHECKED_AT, scanId: 's1' };
+    expect(toScanResult({ ...dto, locationVerified: false }, 'qr', 'X').locationVerified).toBe(false);
+    expect(toScanResult({ ...dto, locationVerified: true }, 'qr', 'X').locationVerified).toBe(true);
+    expect(toScanResult(dto, 'qr', 'X')).not.toHaveProperty('locationVerified');
+    // A malformed value from the wire (not a boolean) counts as unknown.
+    const malformed = { ...dto, locationVerified: 'no' } as unknown as Parameters<typeof toScanResult>[0];
+    expect(toScanResult(malformed, 'qr', 'X')).not.toHaveProperty('locationVerified');
+  });
+
   it('a tampered QR never shows an ID', () => {
     expect(toScanResult({ status: 'tampered', checkedAt: CHECKED_AT, scanId: 's1' }, 'qr', 'CEB-VND-2026-0001').checkedId).toBeNull();
   });
@@ -218,8 +228,101 @@ describe('createFirebaseScanService', () => {
     }
   });
 
+  describe('report note and location (inspector-reports-log AC19, AC20, AC22)', () => {
+    const ok = () => ({ scanId: 's1', action: 'reported', actionAt: CHECKED_AT, note: true, location: true });
+
+    it('sends the trimmed note as reportNote and the location as reportLocation', async () => {
+      const { call, service } = setup(ok);
+      await service.recordAction('s1', 'reported', { note: '  Seen at stall 4  ', location: { lat: 10.29361, lng: 123.90245, accuracyM: 12 } });
+      expect(call).toHaveBeenCalledWith('recordScanAction', {
+        scanId: 's1',
+        action: 'reported',
+        reportNote: 'Seen at stall 4',
+        reportLocation: { lat: 10.29361, lng: 123.90245, accuracyM: 12 },
+      });
+    });
+
+    it('a blank note and a location without accuracy: no reportNote, no accuracyM', async () => {
+      const { call, service } = setup(ok);
+      await service.recordAction('s1', 'reported', { note: '   ', location: { lat: 1.5, lng: 2.5 } });
+      expect(call).toHaveBeenCalledWith('recordScanAction', { scanId: 's1', action: 'reported', reportLocation: { lat: 1.5, lng: 2.5 } });
+    });
+
+    it('with a photo URI, the note and location travel in the same call', async () => {
+      const { call, service } = setup(ok);
+      await service.recordAction('s1', 'reported', { photoUri: 'file:///p.jpg', note: 'n' });
+      expect(call).toHaveBeenCalledWith('recordScanAction', {
+        scanId: 's1',
+        action: 'reported',
+        reportPhoto: { contentType: 'image/jpeg', data: '/9j/AAAA' },
+        reportNote: 'n',
+      });
+    });
+
+    it('a prepared photo (photoBase64) is sent as is, never prepared again; photo errors map as with a URI', async () => {
+      const { call, prepareReportJpeg, service } = setup(() => ({ ...ok(), reportPhoto: true }));
+      const recorded = await service.recordAction('s1', 'reported', { photoBase64: '/9j/KEPT' });
+      expect(prepareReportJpeg).not.toHaveBeenCalled();
+      expect(call).toHaveBeenCalledWith('recordScanAction', {
+        scanId: 's1',
+        action: 'reported',
+        reportPhoto: { contentType: 'image/jpeg', data: '/9j/KEPT' },
+      });
+      expect(recorded.withPhoto).toBe(true);
+      const unavailable = setup(() => {
+        throw Object.assign(new Error('raw'), { code: 'functions/unavailable' });
+      });
+      await expect(unavailable.service.recordAction('s1', 'reported', { photoBase64: '/9j/KEPT' })).rejects.toMatchObject({ code: 'upload' });
+      const refused = setup(() => {
+        throw Object.assign(new Error('raw'), { code: 'functions/invalid-argument' });
+      });
+      await expect(refused.service.recordAction('s1', 'reported', { photoBase64: '/9j/KEPT' })).rejects.toMatchObject({ code: 'photo-rejected' });
+    });
+
+    it('prepareReportPhoto returns the base64 and cleans up; failures are photo-rejected', async () => {
+      const { cleanup, service } = setup(() => null);
+      expect(await service.prepareReportPhoto('file:///p.jpg')).toBe('/9j/AAAA');
+      expect(cleanup).toHaveBeenCalledTimes(1);
+      const broken = setup(
+        () => null,
+        async () => {
+          throw new Error('no native module');
+        },
+      );
+      await expect(broken.service.prepareReportPhoto('file:///p.jpg')).rejects.toMatchObject({ code: 'photo-rejected' });
+    });
+
+    it('empty options still send { scanId, action } only', async () => {
+      const { call, service } = setup(ok);
+      await service.recordAction('s1', 'reported', {});
+      expect(call).toHaveBeenCalledWith('recordScanAction', { scanId: 's1', action: 'reported' });
+    });
+  });
+
   it('photoUrl resolves the Storage path', async () => {
     const { service } = setup(() => null);
     expect(await service.photoUrl(VENDOR.photoPath)).toBe(`https://storage.test/${VENDOR.photoPath}`);
+  });
+});
+
+describe('off-site check (off-site-vending-report AC4)', () => {
+  it('verifyQr sends the scan location when there is one, and nothing extra when there is none', async () => {
+    const t = token({ v: 1, id: VENDOR.id, exp: '2027-11-24' });
+    const { call, service } = setup(() => ({ status: 'valid', vendor: VENDOR, checkedAt: CHECKED_AT, scanId: 's9' }));
+    await service.verifyQr(t, VENDOR.id, { lat: 10.2979, lng: 123.9012, accuracyM: 8 });
+    expect(call).toHaveBeenLastCalledWith('verifyPass', { token: t, printedId: VENDOR.id, scanLocation: { lat: 10.2979, lng: 123.9012, accuracyM: 8 } });
+    await service.verifyQr(t, VENDOR.id, null);
+    expect(call).toHaveBeenLastCalledWith('verifyPass', { token: t, printedId: VENDOR.id });
+  });
+
+  it('an off-site result carries the distance and counts as already reported', () => {
+    const result = toScanResult(
+      { status: 'valid', vendor: VENDOR, checkedAt: CHECKED_AT, scanId: 's1', offSite: { distanceM: 506, limitM: 300 } },
+      'qr',
+      'X',
+    );
+    expect(result.offSite).toEqual({ distanceM: 506, limitM: 300 });
+    expect(result.recorded).toEqual({ action: 'reported', actionAt: CHECKED_AT });
+    expect(toScanResult({ status: 'valid', vendor: VENDOR, checkedAt: CHECKED_AT, scanId: 's1' }, 'qr', 'X').offSite).toBeUndefined();
   });
 });

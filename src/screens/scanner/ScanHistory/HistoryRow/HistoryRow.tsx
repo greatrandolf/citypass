@@ -38,7 +38,7 @@ export function HistoryRow({ result, onPress }: HistoryRowProps) {
         <Text numberOfLines={1} style={[Typography.titleMd, { color: theme.onSurface }]}>
           {title}
         </Text>
-        <Text numberOfLines={1} style={[Typography.labelMd, { color: c.accent }]}>
+        <Text numberOfLines={1} style={[Typography.labelMd, { color: toneColors(content.labelTone, theme).accent }]}>
           {content.label}
         </Text>
         {id && id !== title ? (

@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '../Icon';
 import { styles } from './styles';
 
-export type BannerVariant = 'success' | 'error' | 'info';
+export type BannerVariant = 'success' | 'error' | 'info' | 'warning';
 
 export type BannerProps = {
   variant: BannerVariant;
@@ -27,11 +27,13 @@ export function Banner({ variant, message, title, children, onDismiss, style, te
       ? { bg: t.successContainer, fg: t.onSuccessContainer, border: t.success, icon: 'check-circle' as const }
       : variant === 'error'
         ? { bg: t.errorContainer, fg: t.onErrorContainer, border: t.error, icon: 'error' as const }
-        : { bg: t.surfaceContainerHigh, fg: t.onSurface, border: t.outlineVariant, icon: 'info' as const };
+        : variant === 'warning'
+          ? { bg: t.warningContainer, fg: t.onWarningContainer, border: t.warning, icon: 'warning' as const }
+          : { bg: t.surfaceContainerHigh, fg: t.onSurface, border: t.outlineVariant, icon: 'info' as const };
   return (
     <View
       testID={testID}
-      // Errors interrupt; success and info are announced politely (Android live region).
+      // Errors interrupt; success, warning and info are announced politely (Android live region).
       accessibilityLiveRegion={variant === 'error' ? 'assertive' : 'polite'}
       style={[styles.root, { backgroundColor: colors.bg, borderColor: colors.border }, style]}>
       <Icon name={colors.icon} size={20} color={colors.fg} style={styles.icon} />

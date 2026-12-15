@@ -86,6 +86,24 @@ export function parseValidUntil(text: string): string | null {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** The words of the issuer printed above "… Mayor" (portal `ID_CARD_ISSUER`), after `issuerWord`. */
+const ISSUER_WORDS: ReadonlySet<string> = new Set(['NESTOR', 'DIONSON', 'ARCHIVAI']);
+
+/** Upper case with OCR slips folded: 0→O, and 1, |, L, I all → I. */
+function issuerWord(word: string): string {
+  return word.toUpperCase().replace(/0/g, 'O').replace(/[1|L]/g, 'I');
+}
+
+/**
+ * True when `line` is the issuer's name, "Nestor Dionson Archival": at least 2 of its 3 words, in
+ * any case and with OCR O/0 and I/1/l/| slips. Used only for the line right above "… Mayor"; a
+ * vendor name, association or business type with one of these surnames is a real detail.
+ */
+function isIssuerLine(line: string): boolean {
+  const words = new Set(line.split(/[^A-Za-z0-9|]+/).filter(Boolean).map(issuerWord));
+  return [...ISSUER_WORDS].filter((w) => words.has(w)).length >= 2;
+}
+
 /** Fixed card text that is never a vendor detail (header, seal, issuer title, labels). */
 const FIXED_TEXT = [
   VALID_UNTIL_LABEL,
@@ -331,9 +349,15 @@ export function parseCardText(blocks: readonly string[]): CardReading {
   let after = all.slice(anchor + 1);
   const footer = after.findIndex((l) => MAYOR.test(l.text.toUpperCase()) || VALID_UNTIL_LABEL.test(l.text.toUpperCase()));
   if (footer >= 0) {
-    // The issuer's name is printed right above the "… Mayor" title: never a vendor detail.
+    // The issuer's name is printed right above the "… Mayor" title: never a vendor detail. Only that
+    // line is dropped, and only when it is the issuer (mostly lower case, or `isIssuerLine`: 2 of its
+    // 3 words): OCR may read the issuer after "… Mayor", join it to that line or miss it, and the line
+    // above is then the business type ("KEYCHAIN", "ARCHIVAL PRINTS"), which must stay. The issuer's
+    // surnames are not fixed text elsewhere: a vendor may share them (verifier-business-type-before-mayor).
     const isMayor = MAYOR.test(after[footer].text.toUpperCase());
-    after = after.slice(0, isMayor && footer > 0 ? footer - 1 : footer);
+    const above = isMayor && footer > 0 ? after[footer - 1].text : null;
+    const aboveIsIssuer = above !== null && (isMostlyLowerCase(above) || isIssuerLine(above));
+    after = after.slice(0, aboveIsIssuer ? footer - 1 : footer);
   }
   const candidates = after.filter((l) => !isFixedText(l.text) && !isNoise(l.text));
   const upperCase = dropPhotoInitials(candidates.filter((l) => !isMostlyLowerCase(l.text)));

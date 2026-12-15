@@ -72,6 +72,55 @@ describe('Banner and Badge', () => {
     expect(screen.getByText('Done')).toBeOnTheScreen();
   });
 
+  describe('warning variant (ci-pending-status AC16)', () => {
+    type Node = { props: Record<string, unknown>; children: (Node | string)[] | null };
+    /** Every rendered node whose `name` prop is a symbol name map (the Icon's SymbolView). */
+    function symbols(): Node[] {
+      const out: Node[] = [];
+      const walk = (n: Node | Node[] | string | null) => {
+        if (!n || typeof n === 'string') return;
+        if (Array.isArray(n)) return n.forEach(walk);
+        const name = n.props.name as { ios?: string } | undefined;
+        if (name && typeof name === 'object' && name.ios) out.push(n);
+        (n.children ?? []).forEach(walk);
+      };
+      walk(screen.toJSON() as Node | Node[] | null);
+      return out;
+    }
+
+    it('uses the warning container, border and icon, polite and not an alert', async () => {
+      await render(<Banner variant="warning" message="Pending" testID="b" />);
+      const t = Colors.light;
+      const root = screen.getByTestId('b');
+      expect(root).toHaveStyle({ backgroundColor: t.warningContainer, borderColor: t.warning });
+      expect(root).toHaveProp('accessibilityLiveRegion', 'polite');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('Pending')).toHaveStyle({ color: t.onWarningContainer });
+      const [icon] = symbols();
+      expect(icon.props.name).toEqual({ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' });
+      expect(icon.props.tintColor).toBe(t.onWarningContainer);
+      expect(ICONS.warning).toEqual({ ios: 'exclamationmark.triangle', material: 'warning' });
+    });
+
+    it('success, error and info render as before', async () => {
+      const t = Colors.light;
+      const cases = [
+        ['success', t.successContainer, t.success, t.onSuccessContainer, 'checkmark.circle', 'polite'],
+        ['error', t.errorContainer, t.error, t.onErrorContainer, 'exclamationmark.circle', 'assertive'],
+        ['info', t.surfaceContainerHigh, t.outlineVariant, t.onSurface, 'info.circle', 'polite'],
+      ] as const;
+      for (const [variant, bg, border, fg, ios, live] of cases) {
+        const { unmount } = await render(<Banner variant={variant} message="Msg" testID="b" />);
+        expect(screen.getByTestId('b')).toHaveStyle({ backgroundColor: bg, borderColor: border });
+        expect(screen.getByTestId('b')).toHaveProp('accessibilityLiveRegion', live);
+        expect(screen.getByText('Msg')).toHaveStyle({ color: fg });
+        expect((symbols()[0].props.name as { ios: string }).ios).toBe(ios);
+        expect(screen.queryByRole('alert') !== null).toBe(variant === 'error');
+        await unmount();
+      }
+    });
+  });
+
   it('badge exposes its label', async () => {
     await render(<Badge variant="success" label="Inspector" accessibilityLabel="Role: Inspector" />);
     expect(screen.getByLabelText('Role: Inspector')).toBeOnTheScreen();

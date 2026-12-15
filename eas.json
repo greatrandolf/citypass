@@ -20,6 +20,22 @@
         "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "0"
       }
     },
+    "staging": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyCtOP4gZS-6J6NIGPXueCSJTlubO9fY5Sk",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "citypass-staging.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "citypass-staging",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "citypass-staging.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "1013373850132",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:1013373850132:web:ad49fd4a2884bae3a78d01",
+        "EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID": "G-NZ86CQKNY5",
+        "EXPO_PUBLIC_USE_FIREBASE_EMULATORS": "0"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "env": {

@@ -13,7 +13,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePassCheck } from '@/hooks/use-pass-check';
 import { useTheme } from '@/hooks/use-theme';
 import { MenuButton } from '@/navigations/ModulesNavigator';
-import { deletePhoto, isTextRecognitionSupported, readCardPhoto, reportPhotos, type ScanResult } from '@/services';
+import { deletePhoto, isTextRecognitionSupported, locationService, readCardPhoto, reportPhotos, type ScanResult } from '@/services';
 import { isReadingComplete, parseCardText, toPrintedCard, type CardReading } from '@/utils/card-ocr';
 import { EMPTY_READING, isReadingFull, mergeCardReading, readFields } from '@/utils/card-read-progress';
 import { cityPassToken, isCityPassShaped } from '@/utils/qr-payload';
@@ -96,6 +96,9 @@ export function ScannerScreen() {
   }, []);
 
   // Leaving the scanner for good: stop a running read and delete its photo.
+  // Keeps a recent position ready, so the off-site check has one at scan time (off-site-vending-report).
+  useEffect(() => locationService.warmScanFix(), []);
+
   useEffect(
     () => () => {
       autoRun.current += 1;
@@ -107,7 +110,7 @@ export function ScannerScreen() {
   const finish = useCallback(
     (result: ScanResult) => {
       // Keeps the run's last photo for a reportable result; deletes it for valid / expired.
-      reportPhotos.attach(result.scanId, result.status);
+      reportPhotos.attach(result.scanId, result.offSite ? 'off-site' : result.status);
       resetPrinted();
       gate.release();
       openResult(result);
@@ -143,8 +146,11 @@ export function ScannerScreen() {
       let ocrFailures = 0;
       let lastError: unknown = null;
       for (let attempt = 0; attempt < AUTO_READ_ATTEMPTS; attempt += 1) {
-        if (attempt > 0) await wait(AUTO_READ_RETRY_MS);
-        if (stale()) return;
+        // The first photo is taken at once (the camera is not zoomed); retries pause first.
+        if (attempt > 0) {
+          await wait(AUTO_READ_RETRY_MS);
+          if (stale()) return;
+        }
         try {
           const uri = await viewfinder.current?.takePicture();
           if (!uri) throw new Error('No photo was taken.');
@@ -217,7 +223,7 @@ export function ScannerScreen() {
         gate.release();
         void photo?.then((uri) => {
           if (!uri) return;
-          if (result) reportPhotos.attach(result.scanId, result.status, uri);
+          if (result) reportPhotos.attach(result.scanId, result.offSite ? 'off-site' : result.status, uri);
           else deletePhoto(uri);
         });
       });

@@ -1,13 +1,14 @@
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 
 import { Colors } from '@/constants/theme';
-import { authService, ScanError, scanService } from '@/services';
+import { authService, reportPhotos, ScanError, scanService } from '@/services';
 import { daysSinceExpiry, formatTime } from '@/utils/dates';
 
 import { appRoutes } from '../../../../../jest/app-routes';
 import { cameraControl } from '../../../../../jest/fakes/camera';
+import { locationControl } from '../../../../../jest/fakes/location';
 import { keptPhotoUri, reportPhotoFilesControl } from '../../../../../jest/fakes/report-photo-files';
-import { scanCard } from '../../../../../jest/scan-flow';
+import { enterPrintedId, scanCard, scanQr } from '../../../../../jest/scan-flow';
 import {
   fakeQr,
   FAKE_VENDORS,
@@ -288,7 +289,8 @@ describe('printed-id-match results', () => {
 describe('report with the captured photo (scan-report-photo)', () => {
   const KEPT = keptPhotoUri('scan-1');
   const VIEW = { name: 'View captured photo of the ID card' };
-  const HELPER = 'The captured photo will be sent with the report.';
+  // inspector-reports-log step 13: the privacy helper now names the note and the location too.
+  const HELPER = 'The photo, your note and your location are sent to Cebu City for investigation.';
 
   beforeEach(() => cameraControl.reset());
 
@@ -343,18 +345,19 @@ describe('report with the captured photo (scan-report-photo)', () => {
     expect(done).toBeDisabled();
   });
 
-  it('AC10: an upload failure shows the message as an alert and "Retry report"; nothing recorded; retry sends again', async () => {
+  // inspector-reports-log AC21 supersedes "Retry report" here: a connection failure keeps the
+  // report (with its prepared photo) as "Not sent yet", sent again from "Send now".
+  it('AC10: an upload failure keeps the report as "Not sent yet"; nothing recorded; Send now sends the kept photo', async () => {
     await tamperedWithPhoto();
     fakeScans.__failNext(new ScanError('upload'));
     await fireEvent.press(screen.getByRole('button', { name: 'Report Invalid ID' }));
-    const alert = await screen.findByText('The photo did not upload. Check your connection and try again.');
-    expect(alert).toHaveProp('accessibilityRole', 'alert');
-    expect(alert).toHaveStyle({ color: Colors.light.error });
+    expect(await screen.findByTestId('report-not-sent')).toHaveTextContent('Not sent yet. It will be sent when you are back online.');
     expect(screen.queryByTestId('action-done')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Report Invalid ID' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Report without photo' })).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry report' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Send now' }));
     expect(await screen.findByTestId('action-done')).toHaveAccessibleName(/ · with photo$/);
-    expect(fakeScans.__calls.recordActionOptions).toEqual([{ photoUri: KEPT }, { photoUri: KEPT }]);
+    expect(fakeScans.__calls.recordActionOptions).toEqual([{ photoUri: KEPT }, { photoBase64: '/9j/prepared-scan-1.jpg' }]);
   });
 
   it('AC10: a rejected photo offers "Report without photo", which records without it', async () => {
@@ -411,5 +414,192 @@ describe('report with the captured photo (scan-report-photo)', () => {
     expect(screen.queryByTestId('report-photo-viewer')).toBeNull();
     // Viewing never sends anything.
     expect(fakeScans.__calls.recordAction).toEqual([]);
+  });
+});
+
+describe('off-site check (off-site-vending-report AC4)', () => {
+  it('a vendor checked far from their pin: warning, and the follow-up already logged', async () => {
+    const original = fakeScans.verifyQr.bind(fakeScans);
+    jest.spyOn(fakeScans, 'verifyQr').mockImplementation(async (...args) => {
+      const result = await original(...args);
+      return { ...result, offSite: { distanceM: 1240, limitM: 300 }, recorded: { action: 'reported', actionAt: result.checkedAt } };
+    });
+    await scanned(fakeQr(VALID.id));
+    expect(screen.getByTestId('off-site-banner')).toBeOnTheScreen();
+    expect(screen.getByText('Not in designated area')).toBeOnTheScreen();
+    expect(
+      screen.getByText("1.2 km from the vendor's pinned business location (limit 300 m). Logged to Inspection Reports."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Log Verified Inspection' })).toBeNull();
+    expect(screen.getByTestId('action-done')).toHaveAccessibleName(/^Off-site report logged · /);
+  });
+
+  it('a normal check shows no off-site warning', async () => {
+    await scanned(fakeQr(VALID.id));
+    expect(screen.queryByTestId('off-site-banner')).toBeNull();
+  });
+
+  it('a valid check made without a location says the designated area was not checked', async () => {
+    const original = fakeScans.verifyQr.bind(fakeScans);
+    jest.spyOn(fakeScans, 'verifyQr').mockImplementation(async (...args) => original(...args));
+    const locationService = jest.requireActual('@/services') as typeof import('@/services');
+    jest.spyOn(locationService.locationService, 'scanFix').mockResolvedValue(null);
+    // Location not allowed: "location is off".
+    locationControl.setPermission({ status: 'denied', canAskAgain: false });
+    await scanned(fakeQr(VALID.id));
+    expect(screen.getByTestId('area-not-checked')).toHaveTextContent(/^Designated area not checked: location is off\./);
+    expect(screen.queryByTestId('off-site-banner')).toBeNull();
+  });
+
+  it('location allowed but no position in time: says so instead of "location is off"', async () => {
+    const services = jest.requireActual('@/services') as typeof import('@/services');
+    jest.spyOn(services.locationService, 'scanFix').mockResolvedValue(null);
+    locationControl.setPermission({ status: 'granted' });
+    locationControl.setServicesEnabled(true);
+    await scanned(fakeQr(VALID.id));
+    expect(screen.getByTestId('area-not-checked')).toHaveTextContent(/^Designated area not checked: your position wasn't found in time\./);
+  });
+
+  it('the captured ID-card photo can be added to the logged off-site report', async () => {
+    const original = fakeScans.verifyQr.bind(fakeScans);
+    jest.spyOn(fakeScans, 'verifyQr').mockImplementation(async (...args) => {
+      const result = await original(...args);
+      return { ...result, offSite: { distanceM: 506, limitM: 300 }, recorded: { action: 'reported', actionAt: result.checkedAt } };
+    });
+    const send = jest
+      .spyOn(fakeScans, 'recordAction')
+      .mockImplementation(async () => ({ action: 'reported', actionAt: new Date().toISOString(), withPhoto: true }));
+    // The card photo the automatic read took (a candidate), kept when the check comes back off-site.
+    const r = await renderRouter(appRoutes(), { initialUrl: '/' });
+    await scanQr(fakeQr(VALID.id));
+    reportPhotos.offerCandidate('file:///cache/card-read.jpg', { preferred: true });
+    await enterPrintedId(VALID.id);
+    await waitFor(() => expect(r.getPathname()).toMatch(/^\/result\//));
+    expect(await screen.findByTestId('view-photo')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Send captured photo' }));
+    await waitFor(() => expect(screen.getByTestId('action-done')).toHaveAccessibleName(/^Off-site report logged · .+ · with photo$/));
+    expect(send).toHaveBeenCalledWith(expect.any(String), 'reported', { photoUri: expect.stringMatching(/\.jpg$/) });
+    expect(screen.queryByRole('button', { name: 'Send captured photo' })).toBeNull();
+    expect(screen.queryByTestId('view-photo')).toBeNull();
+  });
+});
+
+describe('Pending CI (ci-pending-status AC10–AC14)', () => {
+  const PENDING_TEXT =
+    "Location pending credit investigation. An inspector must verify this vendor's location on site with CI Location.";
+
+  type Node = { props: Record<string, unknown>; children: (Node | string)[] | null };
+  /** testIDs in rendered tree order. */
+  function testIdOrder(): string[] {
+    const ids: string[] = [];
+    const walk = (n: Node | Node[] | string | null) => {
+      if (!n || typeof n === 'string') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      if (typeof n.props.testID === 'string') ids.push(n.props.testID);
+      (n.children ?? []).forEach(walk);
+    };
+    walk(screen.toJSON() as Node | Node[] | null);
+    return ids;
+  }
+
+  /** Location off: the check runs without a position (`locationChecked: false`). */
+  function locationOff() {
+    const services = jest.requireActual('@/services') as typeof import('@/services');
+    jest.spyOn(services.locationService, 'scanFix').mockResolvedValue(null);
+    locationControl.setPermission({ status: 'denied', canAskAgain: false });
+  }
+
+  it('AC10: a pending vendor shows the valid banner, the Pending CI pill and the yellow box under the card', async () => {
+    fakeScans.__setLocationVerified(VALID.id, false);
+    const original = fakeScans.verifyQr.bind(fakeScans);
+    jest.spyOn(fakeScans, 'verifyQr').mockImplementation(async (...args) => ({
+      ...(await original(...args)),
+      fieldChecks: [
+        { field: 'vendorId', status: 'match' },
+        { field: 'fullName', status: 'match' },
+      ],
+    }));
+    await scanned(fakeQr(VALID.id));
+    const banner = screen.getByRole('alert');
+    expect(banner).toHaveAccessibleName('Valid & Registered ID. Printed ID matches official Cebu City QR record.');
+    expect(screen.getByTestId('status-success')).toBeOnTheScreen();
+    const card = within(screen.getByTestId('vendor-card'));
+    expect(card.queryByText('Active Pass')).toBeNull();
+    expect(card.getByText('Pending CI')).toHaveStyle({
+      backgroundColor: Colors.light.warningContainer,
+      color: Colors.light.onWarningContainer,
+    });
+    // The photo border and the expiry keep the success tone.
+    expect(card.getByText('Dec 31, 2099')).toHaveStyle({ color: Colors.light.success });
+    const box = screen.getByTestId('pending-ci-banner');
+    expect(box).toHaveTextContent(PENDING_TEXT, { exact: true });
+    expect(box).toHaveStyle({ backgroundColor: Colors.light.warningContainer, borderColor: Colors.light.warning });
+    expect(screen.getByTestId('card-checks-match')).toBeOnTheScreen();
+    const order = testIdOrder();
+    const at = (id: string) => order.indexOf(id);
+    expect(at('vendor-card')).toBeGreaterThanOrEqual(0);
+    expect(at('pending-ci-banner')).toBeGreaterThan(at('vendor-card'));
+    expect(at('card-checks-match')).toBeGreaterThan(at('pending-ci-banner'));
+    expect(at('scan-next')).toBeGreaterThan(at('pending-ci-banner'));
+    // Validity and the follow-up are unchanged (display only).
+    expect(screen.getByRole('button', { name: 'Log Verified Inspection' })).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['verified', true],
+    ['an older backend (no flag)', undefined],
+  ] as const)('AC11: %s → Active Pass in success colours, no pending box', async (_label, value) => {
+    fakeScans.__setLocationVerified(VALID.id, value);
+    await scanned(fakeQr(VALID.id));
+    const card = within(screen.getByTestId('vendor-card'));
+    expect(card.getByText('Active Pass')).toHaveStyle({
+      backgroundColor: Colors.light.successContainer,
+      color: Colors.light.onSuccessContainer,
+    });
+    expect(screen.queryByText('Pending CI')).toBeNull();
+    expect(screen.queryByTestId('pending-ci-banner')).toBeNull();
+  });
+
+  it('AC12: an expired, unverified vendor stays Expired with no pending box; location not checked still shows', async () => {
+    fakeScans.__setLocationVerified(EXPIRED.id, false);
+    locationOff();
+    await scanned(fakeQr(EXPIRED.id));
+    expect(screen.getByText('Accreditation Expired')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('vendor-card')).getByText('Expired')).toBeOnTheScreen();
+    expect(screen.queryByTestId('pending-ci-banner')).toBeNull();
+    expect(screen.queryByText('Pending CI')).toBeNull();
+    expect(screen.getByTestId('area-not-checked')).toHaveTextContent(/^Designated area not checked: location is off\./);
+  });
+
+  it('AC13: a pending vendor checked off-site shows both the off-site banner and the pending box', async () => {
+    fakeScans.__setLocationVerified(VALID.id, false);
+    const original = fakeScans.verifyQr.bind(fakeScans);
+    jest.spyOn(fakeScans, 'verifyQr').mockImplementation(async (...args) => {
+      const result = await original(...args);
+      return { ...result, offSite: { distanceM: 412, limitM: 300 }, recorded: { action: 'reported', actionAt: result.checkedAt } };
+    });
+    await scanned(fakeQr(VALID.id));
+    expect(screen.getByTestId('off-site-banner')).toBeOnTheScreen();
+    expect(screen.getByTestId('pending-ci-banner')).toHaveTextContent(PENDING_TEXT, { exact: true });
+    expect(screen.getByTestId('action-done')).toHaveAccessibleName(/^Off-site report logged · /);
+  });
+
+  it('AC14: location not checked is hidden for a pending vendor', async () => {
+    fakeScans.__setLocationVerified(VALID.id, false);
+    locationOff();
+    await scanned(fakeQr(VALID.id));
+    expect(screen.getByTestId('pending-ci-banner')).toBeOnTheScreen();
+    expect(screen.queryByTestId('area-not-checked')).toBeNull();
+  });
+
+  it('AC14: location not checked is unchanged for a verified vendor', async () => {
+    locationOff();
+    fakeScans.__setLocationVerified(VALID.id, true);
+    await scanned(fakeQr(VALID.id));
+    expect(screen.queryByTestId('pending-ci-banner')).toBeNull();
+    expect(screen.getByTestId('area-not-checked')).toHaveTextContent(
+      "Designated area not checked: location is off. Allow location for CityPass Verifier to check that the vendor is within 300 m of their business location.",
+      { exact: true },
+    );
   });
 });

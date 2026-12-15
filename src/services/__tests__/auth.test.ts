@@ -1,16 +1,23 @@
 import {
   ACCOUNT_ROLES,
+  APP_ROLES,
   AUTH_ERROR_MESSAGES,
   canScan,
   canSweep,
+  canUseCiLocation,
+  canUseScanner,
   displayRoles,
   emailLocalPart,
   hasAnyModule,
   landingPath,
+  NO_APP_ROLE_MESSAGE,
+  PIN_ERROR_MESSAGES,
   ROLE_LABELS,
   rolesFromClaims,
+  SCANNER_ROLES,
   SWEEPER_ROLES,
   toStaffUser,
+  vendorLandingPath,
 } from '@/services/auth';
 
 describe('Super Admin (UA55, Amendment A)', () => {
@@ -52,6 +59,7 @@ describe('scanner roles and staff user', () => {
   it('labels and the scanner not-authorized text', () => {
     expect(ROLE_LABELS).toEqual({
       inspector: 'Inspector',
+      ciLocation: 'Credit Investigation Location',
       officer: 'Officer',
       streetSweeper: 'Street Sweepers',
       ccto: 'CCTO Personnel',
@@ -71,17 +79,19 @@ describe('modules and landing (sweeper-mobile-check-in AC-7)', () => {
     expect(canSweep(null)).toBe(false);
   });
 
-  it('hasAnyModule is false for CCTO, admin-only and bare superAdmin', () => {
+  it('hasAnyModule is false for officer, CCTO, admin-only and bare superAdmin (ci-location-role AC21)', () => {
     expect(hasAnyModule(['ccto'])).toBe(false);
     expect(hasAnyModule(['admin'])).toBe(false);
     expect(hasAnyModule(['superAdmin'])).toBe(false);
-    expect(hasAnyModule(['officer'])).toBe(true);
+    expect(hasAnyModule(['officer'])).toBe(false);
+    expect(hasAnyModule(['officer', 'admin'])).toBe(false);
+    expect(hasAnyModule(['ciLocation'])).toBe(true);
     expect(hasAnyModule(['streetSweeper'])).toBe(true);
   });
 
   it('landingPath: Scanner first, then the route list, then the home', () => {
     expect(landingPath(['inspector'])).toBe('/');
-    expect(landingPath(['officer'])).toBe('/');
+    expect(landingPath(['officer'])).toBe('/home');
     expect(landingPath(['inspector', 'streetSweeper'])).toBe('/');
     expect(landingPath([...ACCOUNT_ROLES])).toBe('/');
     expect(landingPath(['streetSweeper'])).toBe('/sweepers');
@@ -90,5 +100,44 @@ describe('modules and landing (sweeper-mobile-check-in AC-7)', () => {
     expect(landingPath(['admin'])).toBe('/home');
     expect(landingPath(['superAdmin'])).toBe('/home');
     expect(landingPath(undefined)).toBe('/home');
+  });
+});
+
+describe('ciLocation role (ci-location-role AC21)', () => {
+  it('reads the ciLocation claim and orders it right after inspector', () => {
+    expect(rolesFromClaims({ ciLocation: true })).toEqual(['ciLocation']);
+    expect(rolesFromClaims({ officer: true, ciLocation: true, inspector: true })).toEqual(['inspector', 'ciLocation', 'officer']);
+    expect(APP_ROLES).toEqual(['inspector', 'ciLocation', 'streetSweeper']);
+    expect(SCANNER_ROLES).toEqual(['inspector', 'ciLocation']);
+  });
+
+  it('canUseScanner needs inspector; canUseCiLocation needs ciLocation; canScan is either', () => {
+    expect(canUseScanner(['inspector'])).toBe(true);
+    expect(canUseScanner(['ciLocation'])).toBe(false);
+    expect(canUseScanner(['officer'])).toBe(false);
+    expect(canUseCiLocation(['ciLocation'])).toBe(true);
+    expect(canUseCiLocation(['inspector'])).toBe(false);
+    expect(canScan(['inspector'])).toBe(true);
+    expect(canScan(['ciLocation'])).toBe(true);
+    expect(canScan(['officer'])).toBe(false);
+  });
+
+  it('landingPath and vendorLandingPath', () => {
+    expect(landingPath(['ciLocation'])).toBe('/ci-location');
+    expect(landingPath(['ciLocation', 'streetSweeper'])).toBe('/ci-location');
+    expect(landingPath(['inspector', 'ciLocation'])).toBe('/');
+    expect(landingPath(['streetSweeper'])).toBe('/sweepers');
+    expect(landingPath([...ACCOUNT_ROLES])).toBe('/');
+    expect(vendorLandingPath(['ciLocation'])).toBe('/ci-location');
+    expect(vendorLandingPath(['ciLocation', 'streetSweeper'])).toBe('/ci-location');
+    expect(vendorLandingPath(['inspector', 'ciLocation'])).toBe('/');
+  });
+
+  it('the no-app-role text matches the backend', () => {
+    expect(NO_APP_ROLE_MESSAGE).toBe(
+      "This account can't use the CityPass app. Ask your administrator for the Inspector or Credit Investigation Location role.",
+    );
+    expect(AUTH_ERROR_MESSAGES['no-app-role']).toBe(NO_APP_ROLE_MESSAGE);
+    expect(PIN_ERROR_MESSAGES['no-app-role']).toBe(NO_APP_ROLE_MESSAGE);
   });
 });
